@@ -189,6 +189,26 @@
           "tariff_entry_id": "Contrat Tarifs Électricité",
           "battery_device_id": "Batterie ou Groupe de batteries à piloter",
           "solar_entry_ids": "Prévisions solaires à additionner (une par champ de panneaux)"
+        },
+        "sections": {
+          "snow": {
+            "name": "Neige sur les panneaux (facultatif)",
+            "description": "Sources pour détecter des panneaux couverts de neige. Toutes facultatives ; sans aucune, la neige n'est pas détectée.",
+            "data": {
+              "weather_entity": "Entité météo",
+              "outdoor_temperature": "Température extérieure",
+              "snow_camera": "Caméra des panneaux",
+              "snow_order": "Ordre des signes de neige",
+              "snow_risk": "Risque de neige"
+            },
+            "data_description": {
+              "weather_entity": "Toute marque. Sert à savoir s'il a neigé ou s'il va neiger.",
+              "outdoor_temperature": "Une sonde quelconque : posez-la au nord, à l'ombre, à l'abri, loin d'un mur chauffé.",
+              "snow_camera": "Elle ne doit filmer que votre propriété, ni la voie publique ni chez les voisins (règle rappelée par la CNIL). Tracez la zone des panneaux sur la carte. Analyse dans la maison, aucune image gardée.",
+              "snow_order": "Le premier signe qui répond l'emporte. Cochez-les tous, dans l'ordre voulu.",
+              "snow_risk": "Désactivé : région sans neige ou panneaux chauffés."
+            }
+          }
         }
       },
       "notifications": {
@@ -346,6 +366,27 @@
         "solar_payback": "Lue dans la Rentabilité solaire",
         "manual": "Saisie ici"
       }
+    },
+    "snow_order": {
+      "options": {
+        "answer": "Votre réponse",
+        "camera": "Caméra des panneaux",
+        "production": "Production et température",
+        "ground": "Sol (caméra)",
+        "weather": "Météo prévue"
+      }
+    },
+    "snow_risk": {
+      "options": {
+        "auto": "Automatique",
+        "off": "Désactivé"
+      }
+    },
+    "snow_answer": {
+      "options": {
+        "yes": "Oui",
+        "no": "Non"
+      }
     }
   },
   "entity": {
@@ -471,6 +512,9 @@
             "name": "Estimé"
           }
         }
+      },
+      "forecast_confidence": {
+        "name": "Confiance de la prévision"
       }
     },
     "switch": {
@@ -594,6 +638,10 @@
     "router_threshold": {
       "title": "Seuil du routeur à corriger",
       "description": "Le seuil de routage (Pw) doit être au moins 20 W sous la cible des batteries (0 W), par exemple −20 W ; sinon les batteries alimentent le ballon en continu. À corriger dans l'interface du routeur : {routers}."
+    },
+    "solar_level_bound": {
+      "title": "Correction du solaire bloquée à sa limite",
+      "description": "La production réelle s'écarte tellement de la prévision solaire que la correction du Chef reste bloquée à sa limite ({level}) depuis 7 jours : le plan sous-estime ou surestime le soleil. Vérifiez l'intégration de prévision (puissance crête, inclinaison, orientation) et le capteur de production réelle."
     }
   },
   "exceptions": {
@@ -626,6 +674,15 @@
     },
     "notify_full_charge_now": {
       "message": "Charge complète en cours pour {batteries}, comme demandé."
+    },
+    "notify_snow": {
+      "message": "Neige sur les panneaux ? Répondez pour que le Chef compte (ou non) sur le soleil."
+    },
+    "notify_snow_yes": {
+      "message": "Oui"
+    },
+    "notify_snow_no": {
+      "message": "Non"
     }
   },
   "services": {
@@ -668,6 +725,44 @@
         "when": {
           "name": "Quand",
           "description": "auto, next_sun, tonight, now ou skip."
+        }
+      }
+    },
+    "snow_answer": {
+      "name": "Neige sur les panneaux",
+      "description": "Dit au Chef si les panneaux sont couverts de neige.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "answer": {
+          "name": "Réponse",
+          "description": "yes : couverts ; no : dégagés."
+        }
+      }
+    },
+    "set_camera_zones": {
+      "name": "Zones de la caméra",
+      "description": "Enregistre les zones « panneaux » et « sol » tracées sur l'image (en pourcentage).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Liste de {x, y, w, h, kind} en %, kind = panels ou ground."
+        }
+      }
+    },
+    "dismiss_solar_notice": {
+      "name": "Masquer l'information du solaire",
+      "description": "« C'est normal, ne plus afficher » : masque l'écart durable avec la prévision solaire.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
         }
       }
     }

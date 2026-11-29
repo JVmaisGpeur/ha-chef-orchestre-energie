@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 PLATFORMS = ["binary_sensor", "button", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -131,6 +131,15 @@ CONF_FULL_CHARGE_AUTO = "full_charge_auto"
 CONF_ROUTER_DAILY_KWH = "router_daily_kwh"  # besoin du ballon, si l'historique manque
 # v1.3.4 : le Chef peut déplacer la chauffe de la plage ON dans les heures creuses
 CONF_ROUTER_SHIFT = "router_shift"
+# v1.4.2 (Q5) : neige sur les panneaux, sources facultatives
+CONF_WEATHER_ENTITY = "weather_entity"
+CONF_OUTDOOR_TEMP = "outdoor_temperature"
+CONF_SNOW_CAMERA = "snow_camera"
+CONF_SNOW_ORDER = "snow_order"
+CONF_SNOW_RISK = "snow_risk"
+SNOW_RISKS = ["auto", "off"]
+SNOW_SOURCES = ["answer", "camera", "production", "ground", "weather"]
+SNOW_ACTIONS = {"yes": "CHEF_ORCHESTRE_SNOW_YES", "no": "CHEF_ORCHESTRE_SNOW_NO"}
 
 # Gros consommateurs
 LOAD_NAME = "name"
@@ -172,6 +181,8 @@ DEFAULTS = {
     CONF_FULL_CHARGE_AUTO: True,
     CONF_ROUTER_DAILY_KWH: 3.0,
     CONF_ROUTER_SHIFT: False,
+    CONF_SNOW_RISK: "auto",
+    CONF_SNOW_ORDER: ["answer", "camera", "production", "ground", "weather"],
 }
 ROUTER_PRIORITIES = ["battery_first", "router_first"]
 FULL_CHARGE_OPTIONS = ["auto", "next_sun", "tonight", "now", "skip"]
@@ -195,5 +206,9 @@ STORE_VERSION = 1
 SERVICE_RECALCULATE = "recalculate"
 SERVICE_FORCE_NIGHT = "force_night"
 SERVICE_FULL_CHARGE = "full_charge"
+# v1.4.2
+SERVICE_SNOW_ANSWER = "snow_answer"
+SERVICE_CAMERA_ZONES = "set_camera_zones"
+SERVICE_DISMISS_SOLAR_NOTICE = "dismiss_solar_notice"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"

@@ -1,0 +1,394 @@
+"""v1.4.2 : journal des prévisions, indice de confiance, marge automatique, ombres apprises.
+
+Module de calcul pur (sans Home Assistant), testé à part.
+
+- Q1 : chaque soir, le Chef garde ce qu'il prévoit pour la journée suivante ; la nuit
+  suivante, il le compare au réel.
+- Q2 : indice de confiance d'après les erreurs réellement constatées.
+- Q3 : marge de prudence (kWh) = erreur que N jours sur 100 n'ont pas dépassée, N calculé
+  chaque soir d'après le coût d'un manque et le coût d'un surplus.
+- Q4 : niveau du solaire (réel ÷ prévu) et masque d'ombre heure par heure.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+JOURNAL_DAYS = 400
+COMPARABLE_DAYS = 30
+LEARNING_DAYS = 14  # en deçà : note « apprentissage », marge fixe
+
+# Q2 : seuils de la note (validés le 29/11/2026)
+RELIABLE_SHARE, RELIABLE_KWH = 0.15, 0.5
+UNCERTAIN_SHARE, UNCERTAIN_KWH = 0.35, 1.5
+NOTE_LEARNING, NOTE_RELIABLE, NOTE_MEDIUM, NOTE_UNCERTAIN = "learning", "reliable", "medium", "uncertain"
+NOTES = [NOTE_LEARNING, NOTE_RELIABLE, NOTE_MEDIUM, NOTE_UNCERTAIN]
+
+# Q3 : part des jours couverts
+COVERAGE_MIN, COVERAGE_MAX = 0.30, 0.95
+PROFILE_SHIFT = {"cautious": 0.10, "balanced": 0.0, "economical": -0.10}
+MARGIN_CAP = 2.0  # marge au plus 200 % du besoin
+REASON_STOCK, REASON_SOLAR = "stock", "solar"
+
+# Q4 : niveau et ombres
+LEVEL_MIN, LEVEL_MAX = 0.3, 2.0
+LEVEL_NOTICE_HIGH, LEVEL_NOTICE_LOW = 1.3, 0.7
+LEVEL_NOTICE_DAYS = 30
+LEVEL_ALERT_DAYS = 7
+LEVEL_NOTICE_CHANGE = 0.30
+SHADE_MIN, SHADE_MAX = 0.1, 1.5
+SHADE_SUNNY = 0.6  # jour retenu : production ≥ 60 % de la prévision corrigée
+SHADE_MIN_DAYS = 10
+SHADE_MIN_HOUR_SHARE = 0.05  # heures où l'on attend moins de 5 % de la puissance crête : ignorées
+SHADE_SHOW = 0.20  # ligne « Ombres apprises » quand une heure perd plus de 20 %
+
+
+def season(d: date) -> str:
+    return "winter" if d.month in (11, 12, 1, 2, 3) else "summer"
+
+
+def quantile(values: list[float], q: float) -> float:
+    v = sorted(values)
+    if not v:
+        return 0.0
+    i = (len(v) - 1) * q
+    lo, hi = int(i), min(int(i) + 1, len(v) - 1)
+    return v[lo] + (v[hi] - v[lo]) * (i - lo)
+
+
+# ------------------------------------------------------------------ Q1 : journal
+@dataclass
+class DayRecord:
+    """Une journée : le prévu (le soir d'avant) et le réel (la nuit d'après)."""
+
+    day: str  # AAAA-MM-JJ
+    day_type: str = ""
+    consumption_prev: float | None = None
+    solar_prev: float | None = None  # prévision corrigée (niveau × ombres)
+    solar_raw: float | None = None  # prévision brute du service
+    solar_hours_raw: list[float] | None = None  # 24 valeurs, heure locale
+    need_prev: float | None = None  # besoin des heures pleines prévu (kWh, maison)
+    hp_hours: list[int] | None = None  # heures pleines de la journée
+    consumption_real: float | None = None
+    solar_real: float | None = None
+    solar_hours_real: list[float] | None = None
+    need_real: float | None = None
+    snow: bool = False
+    closed: bool = False
+
+    def dump(self) -> dict:
+        return {k: v for k, v in self.__dict__.items() if v not in (None, False, "")}
+
+    @classmethod
+    def load(cls, data: dict) -> DayRecord:
+        known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
+        return cls(**known)
+
+    @property
+    def need_error(self) -> float | None:
+        if self.need_prev is None or self.need_real is None:
+            return None
+        return self.need_real - self.need_prev
+
+    @property
+    def usable(self) -> bool:
+        """Journée comparable : prévue, réelle, sans neige."""
+        return self.closed and not self.snow and self.need_error is not None
+
+
+def need_from_hours(consumption: list[float], solar: list[float], hp_hours: list[int]) -> float:
+    """Besoin des heures pleines : ce que la maison demande au-delà du soleil."""
+    return sum(max(0.0, consumption[h] - solar[h]) for h in hp_hours if 0 <= h < len(consumption))
+
+
+class Journal:
+    def __init__(self, data: dict | None = None) -> None:
+        data = data or {}
+        self.days: dict[str, DayRecord] = {
+            k: DayRecord.load(v) for k, v in (data.get("days") or {}).items()
+        }
+        self.masks: dict[str, list[float]] = dict(data.get("masks") or {})  # mois "MM" → 24 coefficients
+        self.levels: dict[str, float] = dict(data.get("levels") or {})  # jour → niveau du solaire
+        self.notice_dismissed: float | None = data.get("notice_dismissed")
+        self.peak_kwh: float = float(data.get("peak_kwh") or 0.0)
+
+    def dump(self) -> dict:
+        return {
+            "days": {k: v.dump() for k, v in sorted(self.days.items())},
+            "masks": self.masks,
+            "levels": dict(sorted(self.levels.items())[-60:]),
+            "notice_dismissed": self.notice_dismissed,
+            "peak_kwh": round(self.peak_kwh, 3),
+        }
+
+    def _trim(self) -> None:
+        for k in sorted(self.days)[:-JOURNAL_DAYS]:
+            del self.days[k]
+
+    def record_forecast(
+        self,
+        day: date,
+        *,
+        day_type: str,
+        consumption: float,
+        solar: float,
+        solar_raw: float,
+        solar_hours_raw: list[float],
+        need: float,
+        hp_hours: list[int],
+    ) -> None:
+        """Le soir : la prévision de la journée suivante (la dernière du soir l'emporte)."""
+        key = day.isoformat()
+        rec = self.days.get(key) or DayRecord(key)
+        if rec.closed:
+            return
+        rec.day_type = day_type
+        rec.consumption_prev = round(consumption, 3)
+        rec.solar_prev = round(solar, 3)
+        rec.solar_raw = round(solar_raw, 3)
+        rec.solar_hours_raw = [round(v, 3) for v in solar_hours_raw]
+        rec.need_prev = round(need, 3)
+        rec.hp_hours = list(hp_hours)
+        self.days[key] = rec
+        self.peak_kwh = max(self.peak_kwh, max(solar_hours_raw, default=0.0))
+        self._trim()
+
+    def close_day(
+        self,
+        day: date,
+        *,
+        consumption_hours: list[float] | None,
+        solar_hours: list[float] | None,
+        snow: bool = False,
+    ) -> DayRecord | None:
+        """La nuit suivante : le réel. Une journée sans données complètes reste ouverte."""
+        rec = self.days.get(day.isoformat())
+        if rec is None or rec.closed:
+            return None
+        if consumption_hours is None or len(consumption_hours) < 23:
+            return None
+        sol = solar_hours if solar_hours is not None else [0.0] * len(consumption_hours)
+        rec.consumption_real = round(sum(consumption_hours), 3)
+        if solar_hours is not None:
+            rec.solar_real = round(sum(solar_hours), 3)
+            rec.solar_hours_real = [round(v, 3) for v in solar_hours]
+            self.peak_kwh = max(self.peak_kwh, max(solar_hours, default=0.0))
+        rec.need_real = round(need_from_hours(consumption_hours, sol, rec.hp_hours or []), 3)
+        rec.snow = snow
+        rec.closed = True
+        return rec
+
+    # -------------------------------------------------------------- erreurs
+    def comparable(self, for_day: date, n: int = COMPARABLE_DAYS) -> list[DayRecord]:
+        s = season(for_day)
+        recs = [r for k, r in sorted(self.days.items()) if r.usable and season(date.fromisoformat(k)) == s
+                and k < for_day.isoformat()]
+        return recs[-n:]
+
+    def need_errors(self, for_day: date) -> list[float]:
+        return [r.need_error for r in self.comparable(for_day) if r.need_error is not None]
+
+
+# ------------------------------------------------------------------ Q2 : confiance
+@dataclass
+class Confidence:
+    note: str
+    percent: float | None  # 0–100
+    error_90: float | None  # kWh
+    days: int
+    mean_need: float | None
+    mean_consumption_error: float | None
+    mean_solar_error: float | None
+
+
+def confidence(journal: Journal, for_day: date) -> Confidence:
+    recs = journal.comparable(for_day)
+    n = len(recs)
+    if n < LEARNING_DAYS:
+        return Confidence(NOTE_LEARNING, None, None, n, None, None, None)
+    err = [abs(r.need_error) for r in recs]
+    e90 = quantile(err, 0.9)
+    mean_need = sum(r.need_real for r in recs) / n
+    ce = [abs(r.consumption_real - r.consumption_prev) for r in recs
+          if r.consumption_real is not None and r.consumption_prev is not None]
+    se = [abs(r.solar_real - r.solar_prev) for r in recs if r.solar_real is not None and r.solar_prev is not None]
+    share = e90 / mean_need if mean_need > 0 else 0.0
+    if e90 < RELIABLE_KWH or share < RELIABLE_SHARE:
+        note = NOTE_RELIABLE
+    elif e90 > UNCERTAIN_KWH and share > UNCERTAIN_SHARE:
+        note = NOTE_UNCERTAIN
+    else:
+        note = NOTE_MEDIUM
+    percent = 100.0 if mean_need <= 0 else max(0.0, min(100.0, 100.0 * (1 - share)))
+    return Confidence(
+        note,
+        round(percent, 0),
+        round(e90, 2),
+        n,
+        round(mean_need, 2),
+        round(sum(ce) / len(ce), 2) if ce else None,
+        round(sum(se) / len(se), 2) if se else None,
+    )
+
+
+# ------------------------------------------------------------------ Q3 : marge automatique
+@dataclass
+class Margin:
+    kwh: float
+    fraction: float  # marge ÷ besoin, passée au planificateur
+    source: str  # "adaptive" ou "fixed"
+    coverage: float | None  # N (0–1)
+    reason: str | None  # stock / solar
+
+
+def coverage(
+    peak_price: float,
+    charge_price: float,
+    efficiency: float,
+    resale_price: float,
+    battery_fills: bool,
+    profile: str,
+) -> tuple[float, str]:
+    """N = coût du manque ÷ (coût du manque + coût du surplus), décalé par le profil."""
+    eff = max(0.5, min(1.0, efficiency))
+    shortage = max(0.0, peak_price - charge_price / eff)
+    if battery_fills:
+        surplus = max(0.0, charge_price / eff - max(0.0, resale_price))
+        reason = REASON_SOLAR
+    else:
+        surplus = max(0.0, charge_price / eff - charge_price)
+        reason = REASON_STOCK
+    base = shortage / (shortage + surplus) if shortage + surplus > 0 else 0.5
+    n = base + PROFILE_SHIFT.get(profile, 0.0)
+    return round(min(COVERAGE_MAX, max(COVERAGE_MIN, n)), 3), reason
+
+
+def margin(
+    journal: Journal,
+    for_day: date,
+    need_kwh: float,
+    fixed_fraction: float,
+    n: float | None,
+    reason: str | None,
+) -> Margin:
+    """Marge du soir (Q3) ; en apprentissage, la marge fixe du profil (v1.4.1)."""
+    errors = journal.need_errors(for_day)
+    if len(errors) < LEARNING_DAYS or n is None or need_kwh <= 0:
+        return Margin(round(need_kwh * fixed_fraction, 3), fixed_fraction, "fixed", None, None)
+    kwh = max(0.0, quantile(errors, n))
+    frac = min(MARGIN_CAP, kwh / need_kwh)
+    return Margin(round(frac * need_kwh, 3), round(frac, 4), "adaptive", n, reason)
+
+
+def battery_fills(stock_kwh: float, night_consumption_kwh: float, need_kwh: float,
+                  surplus_kwh: float, charge_efficiency: float, usable_kwh: float) -> bool:
+    """Le soleil prévu de demain remplirait-il la batterie (stock au lever du jour + surplus) ?"""
+    at_sunrise = max(stock_kwh - night_consumption_kwh, need_kwh)
+    return at_sunrise + surplus_kwh * charge_efficiency > usable_kwh
+
+
+# ------------------------------------------------------------------ Q4 : niveau et ombres
+def level_factor(pairs: list[tuple[float, float]]) -> float:
+    """Réel ÷ prévu sur les jours fournis, borné entre 0,3 et 2,0 (v1.4.2, 0,5–1,5 avant)."""
+    kept = [(f, r) for f, r in pairs if f is not None and r is not None and f >= 0.5]
+    if len(kept) < 3:
+        return 1.0
+    total_f = sum(f for f, _ in kept)
+    total_r = sum(r for _, r in kept)
+    if total_f <= 0:
+        return 1.0
+    return round(min(LEVEL_MAX, max(LEVEL_MIN, total_r / total_f)), 3)
+
+
+def shade_mask(journal: Journal, today: date, level: float) -> tuple[list[float] | None, int]:
+    """Masque d'ombre (24 coefficients) sur les 30 derniers jours ensoleillés, et leur nombre."""
+    recs = [
+        r for k, r in sorted(journal.days.items())
+        if r.closed and not r.snow and r.solar_hours_raw and r.solar_hours_real
+        and len(r.solar_hours_raw) == 24 and len(r.solar_hours_real) == 24
+        and k < today.isoformat() and (today - date.fromisoformat(k)).days <= 30
+    ]
+    sunny = []
+    for r in recs:
+        prev = sum(r.solar_hours_raw) * level
+        if prev > 0 and sum(r.solar_hours_real) >= SHADE_SUNNY * prev:
+            sunny.append(r)
+    if len(sunny) < SHADE_MIN_DAYS:
+        return None, len(sunny)
+    peak = journal.peak_kwh or max(max(r.solar_hours_raw) for r in sunny)
+    prev_h = [0.0] * 24
+    real_h = [0.0] * 24
+    for r in sunny:
+        for h in range(24):
+            if r.solar_hours_raw[h] >= SHADE_MIN_HOUR_SHARE * peak:
+                prev_h[h] += r.solar_hours_raw[h]
+                real_h[h] += r.solar_hours_real[h]
+    tp, tr = sum(prev_h), sum(real_h)
+    if tp <= 0 or tr <= 0:
+        return None, len(sunny)
+    coef = [1.0] * 24
+    for h in range(24):
+        if prev_h[h] > 0:
+            coef[h] = min(SHADE_MAX, max(SHADE_MIN, (real_h[h] / tr) / (prev_h[h] / tp)))
+    # le total du jour reste celui du niveau
+    weighted = sum(coef[h] * prev_h[h] for h in range(24)) / tp
+    if weighted > 0:
+        coef = [round(min(SHADE_MAX, max(SHADE_MIN, c / weighted)), 3) for c in coef]
+    return coef, len(sunny)
+
+
+def current_mask(journal: Journal, today: date, level: float) -> tuple[list[float], int, str | None]:
+    """Masque à appliquer : celui des 30 derniers jours, sinon celui du même mois (année passée)."""
+    mask, days = shade_mask(journal, today, level)
+    month = f"{today.month:02d}"
+    if mask is not None:
+        journal.masks[month] = mask
+        return mask, days, month
+    stored = journal.masks.get(month)
+    if stored and len(stored) == 24:
+        return stored, days, month
+    return [1.0] * 24, days, None
+
+
+def shaded_hours(mask: list[float]) -> list[tuple[int, int, int]]:
+    """Plages d'heures qui perdent plus de 20 % : [(début, fin, perte en %)]."""
+    out: list[tuple[int, int, int]] = []
+    h = 0
+    while h < 24:
+        if mask[h] < 1 - SHADE_SHOW:
+            start = h
+            losses = []
+            while h < 24 and mask[h] < 1 - SHADE_SHOW:
+                losses.append(1 - mask[h])
+                h += 1
+            out.append((start, h, round(100 * sum(losses) / len(losses))))
+        else:
+            h += 1
+    return out
+
+
+@dataclass
+class LevelNotice:
+    show: bool  # ligne d'information (masquable)
+    alert: bool  # niveau bloqué à une borne pendant 7 jours
+    level: float
+
+
+def level_notice(journal: Journal, today: date, level: float) -> LevelNotice:
+    journal.levels[today.isoformat()] = level
+    days = [journal.levels[k] for k in sorted(journal.levels) if k <= today.isoformat()]
+    last30 = days[-LEVEL_NOTICE_DAYS:]
+    out_of_range = len(last30) >= LEVEL_NOTICE_DAYS and all(
+        v > LEVEL_NOTICE_HIGH or v < LEVEL_NOTICE_LOW for v in last30
+    )
+    show = out_of_range
+    if show and journal.notice_dismissed:
+        show = abs(level / journal.notice_dismissed - 1) > LEVEL_NOTICE_CHANGE
+    if not out_of_range:
+        journal.notice_dismissed = None  # revenu à la normale : la ligne pourra revenir
+    last7 = days[-LEVEL_ALERT_DAYS:]
+    alert = len(last7) >= LEVEL_ALERT_DAYS and (
+        all(v >= LEVEL_MAX for v in last7) or all(v <= LEVEL_MIN for v in last7)
+    )
+    return LevelNotice(show, alert, level)

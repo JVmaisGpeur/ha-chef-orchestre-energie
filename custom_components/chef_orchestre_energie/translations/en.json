@@ -189,6 +189,26 @@
           "tariff_entry_id": "Electricity tariff contract",
           "battery_device_id": "Battery or battery Group to drive",
           "solar_entry_ids": "Solar forecasts to add up (one per panel array)"
+        },
+        "sections": {
+          "snow": {
+            "name": "Snow on the panels (optional)",
+            "description": "Sources used to detect panels covered with snow. All optional; with none, snow is not detected.",
+            "data": {
+              "weather_entity": "Weather entity",
+              "outdoor_temperature": "Outdoor temperature",
+              "snow_camera": "Panel camera",
+              "snow_order": "Order of snow signs",
+              "snow_risk": "Snow risk"
+            },
+            "data_description": {
+              "weather_entity": "Any brand. Tells whether it snowed or will snow.",
+              "outdoor_temperature": "Any probe: north side, in the shade, sheltered, away from a heated wall.",
+              "snow_camera": "It must only film your own property, never the street or the neighbours. Draw the panel zone on the card. Analysed at home, no image kept.",
+              "snow_order": "The first sign that answers wins. Tick them all, in the order you want.",
+              "snow_risk": "Off: region without snow or heated panels."
+            }
+          }
         }
       },
       "notifications": {
@@ -346,6 +366,27 @@
         "solar_payback": "Read from Solar payback",
         "manual": "Entered here"
       }
+    },
+    "snow_order": {
+      "options": {
+        "answer": "Your answer",
+        "camera": "Panel camera",
+        "production": "Production and temperature",
+        "ground": "Ground (camera)",
+        "weather": "Weather forecast"
+      }
+    },
+    "snow_risk": {
+      "options": {
+        "auto": "Automatic",
+        "off": "Off"
+      }
+    },
+    "snow_answer": {
+      "options": {
+        "yes": "Yes",
+        "no": "No"
+      }
     }
   },
   "entity": {
@@ -471,6 +512,9 @@
             "name": "Estimated"
           }
         }
+      },
+      "forecast_confidence": {
+        "name": "Forecast confidence"
       }
     },
     "switch": {
@@ -594,6 +638,10 @@
     "router_threshold": {
       "title": "Router threshold to fix",
       "description": "The routing threshold (Pw) must be at least 20 W below the battery target (0 W), for example −20 W; otherwise the batteries keep powering the water tank. Fix it in the router interface: {routers}."
+    },
+    "solar_level_bound": {
+      "title": "Solar correction stuck at its limit",
+      "description": "Actual production differs so much from the solar forecast that the Chef's correction has been stuck at its limit ({level}) for 7 days: the plan under- or over-estimates the sun. Check the forecast integration (peak power, tilt, azimuth) and the actual production sensor."
     }
   },
   "exceptions": {
@@ -626,6 +674,15 @@
     },
     "notify_full_charge_now": {
       "message": "Full charge in progress for {batteries}, as requested."
+    },
+    "notify_snow": {
+      "message": "Snow on the panels? Answer so the Chef counts on the sun, or not."
+    },
+    "notify_snow_yes": {
+      "message": "Yes"
+    },
+    "notify_snow_no": {
+      "message": "No"
     }
   },
   "services": {
@@ -668,6 +725,44 @@
         "when": {
           "name": "When",
           "description": "auto, next_sun, tonight, now or skip."
+        }
+      }
+    },
+    "snow_answer": {
+      "name": "Snow on the panels",
+      "description": "Tells the Chef whether the panels are covered with snow.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "answer": {
+          "name": "Answer",
+          "description": "yes: covered; no: clear."
+        }
+      }
+    },
+    "set_camera_zones": {
+      "name": "Camera zones",
+      "description": "Saves the \"panels\" and \"ground\" zones drawn on the image (in percent).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "List of {x, y, w, h, kind} in %, kind = panels or ground."
+        }
+      }
+    },
+    "dismiss_solar_notice": {
+      "name": "Hide the solar notice",
+      "description": "\"This is normal, stop showing\": hides the lasting gap with the solar forecast.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
         }
       }
     }

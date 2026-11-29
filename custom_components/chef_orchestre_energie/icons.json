@@ -47,6 +47,9 @@
       },
       "board_power": {
         "default": "mdi:flash"
+      },
+      "forecast_confidence": {
+        "default": "mdi:target"
       }
     },
     "switch": {
@@ -96,6 +99,15 @@
     },
     "full_charge": {
       "service": "mdi:battery-charging-100"
+    },
+    "snow_answer": {
+      "service": "mdi:snowflake"
+    },
+    "set_camera_zones": {
+      "service": "mdi:cctv"
+    },
+    "dismiss_solar_notice": {
+      "service": "mdi:eye-off-outline"
     }
   }
 }

@@ -27,6 +27,8 @@ jobs:
           python-version: "3.13"
       - run: pip install pytest
       - run: pytest -q tests
+      # Cartes : erreur de syntaxe JavaScript détectée avant la release
+      - run: for f in custom_components/chef_orchestre_energie/frontend/*.js; do node --check "$f"; done
   home-assistant:
     runs-on: ubuntu-latest
     steps:

@@ -20,7 +20,10 @@ from .const import (
     PLATFORMS,
     SERVICE_FORCE_NIGHT,
     SERVICE_FULL_CHARGE,
+    SERVICE_CAMERA_ZONES,
+    SERVICE_DISMISS_SOLAR_NOTICE,
     SERVICE_RECALCULATE,
+    SERVICE_SNOW_ANSWER,
 )
 from .manager import Orchestrator
 
@@ -40,6 +43,23 @@ SCHEMA_FULL_CHARGE = vol.Schema(
         vol.Optional("config_entry_id"): cv.string,
         vol.Required("when"): vol.In(FULL_CHARGE_OPTIONS),
     }
+)
+
+# v1.4.2
+SCHEMA_SNOW_ANSWER = vol.Schema(
+    {vol.Optional("config_entry_id"): cv.string, vol.Required("answer"): vol.In(["yes", "no"])}
+)
+ZONE = vol.Schema(
+    {
+        vol.Required("x"): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+        vol.Required("y"): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+        vol.Required("w"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=100)),
+        vol.Required("h"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=100)),
+        vol.Required("kind"): vol.In(["panels", "ground"]),
+    }
+)
+SCHEMA_CAMERA_ZONES = vol.Schema(
+    {vol.Optional("config_entry_id"): cv.string, vol.Required("zones"): vol.All(cv.ensure_list, [ZONE])}
 )
 
 type ChefConfigEntry = ConfigEntry[Orchestrator]
@@ -90,6 +110,23 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
             await orch.async_set_full_charge(call.data["when"])
 
     hass.services.async_register(DOMAIN, SERVICE_FULL_CHARGE, _full_charge, SCHEMA_FULL_CHARGE)
+
+    # v1.4.2 : réponse « neige sur les panneaux », zones de la caméra, information du solaire
+    async def _snow_answer(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_snow_answer(call.data["answer"])
+
+    async def _camera_zones(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_set_camera_zones(call.data["zones"])
+
+    async def _dismiss(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_dismiss_solar_notice()
+
+    hass.services.async_register(DOMAIN, SERVICE_SNOW_ANSWER, _snow_answer, SCHEMA_SNOW_ANSWER)
+    hass.services.async_register(DOMAIN, SERVICE_CAMERA_ZONES, _camera_zones, SCHEMA_CAMERA_ZONES)
+    hass.services.async_register(DOMAIN, SERVICE_DISMISS_SOLAR_NOTICE, _dismiss, SCHEMA_RECALCULATE)
     return True
 
 

@@ -209,3 +209,45 @@ async def test_options_menu(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert float(hass.states.get(seuil).state) == 0.05
     await _decharger(hass, hass.config_entries.async_get_entry(entry.entry_id))
+
+
+async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
+    """v1.4.2 : sources de la neige (section repliée), services, capteur de confiance."""
+    _environnement(hass)
+    entry = await _assistant(hass)
+    opts = hass.config_entries.options
+    hass.states.async_set("sensor.temperature_exterieure", "1.5", {"device_class": "temperature", "unit_of_measurement": "°C"})
+
+    r = await opts.async_init(entry.entry_id)
+    r = _ecran(await opts.async_configure(r["flow_id"], {"next_step_id": "sources"}), "sources")
+    valeurs = r["data_schema"]({"snow": {}})
+    valeurs["snow"] = {
+        "outdoor_temperature": "sensor.temperature_exterieure",
+        "snow_order": ["weather", "answer"],
+        "snow_risk": "auto",
+    }
+    r = await opts.async_configure(r["flow_id"], valeurs)
+    assert r["type"] is FlowResultType.CREATE_ENTRY, r
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_get_entry(entry.entry_id)
+    assert entry.options["outdoor_temperature"] == "sensor.temperature_exterieure"
+    # l'ordre choisi d'abord, les signes oubliés ensuite
+    assert entry.options["snow_order"] == ["weather", "answer", "camera", "production", "ground"]
+    assert entry.options["snow_camera"] is None
+    assert entry.state is config_entries.ConfigEntryState.LOADED
+
+    await hass.services.async_call(DOMAIN, "snow_answer", {"answer": "yes"}, blocking=True)
+    await hass.services.async_call(
+        DOMAIN, "set_camera_zones", {"zones": [{"x": 10, "y": 20, "w": 30, "h": 25, "kind": "panels"}]}, blocking=True
+    )
+    await hass.services.async_call(DOMAIN, "dismiss_solar_notice", {}, blocking=True)
+    await hass.async_block_till_done()
+    orch = entry.runtime_data
+    assert orch.snow.answer == "yes" and orch.snow.state == "confirmed"
+    assert [z.dump() for z in orch.camera_zones] == [{"x": 10.0, "y": 20.0, "w": 30.0, "h": 25.0, "kind": "panels"}]
+
+    ents = _entites(hass, entry)
+    conf = next(e for u, e in ents.items() if u.endswith("_forecast_confidence"))
+    assert hass.states.get(conf) is not None
+    assert hass.states.get(conf).attributes.get("note") == "learning"
+    await _decharger(hass, entry)

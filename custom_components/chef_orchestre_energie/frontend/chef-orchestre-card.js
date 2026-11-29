@@ -9,10 +9,10 @@
  *   show_settings: true    # réglages rapides
  *   show_days: true        # plan du jour et plan du lendemain (v1.4.0)
  */
-const CARD_VERSION = "1.4.1";
+const CARD_VERSION = "1.4.2";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "efficiency", "wear", "gain", "savings", "days", "chart", "modes", "settings"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "efficiency", "wear", "confidence", "margin", "shade", "level", "snow", "zones", "gain", "savings", "days", "chart", "modes", "settings"];
 
 const I18N = {
   fr: {
@@ -45,6 +45,21 @@ const I18N = {
     chargeLine: "Charge {kwh} kWh de {from} à {to}", targetSoc: "SOC cible {soc} %", noCharge: "Pas de charge", decidedEve: "Charge décidée la veille au soir",
     reserveLine: "Réserve {soc} % de {from} à {to}", nightFloor: "Nuit sur batterie jusqu'à {soc} %",
     socLine: "Batterie : {a} % → mini {b} % → {c} %", energyLine: "Solaire {s} kWh · conso {c} kWh · réseau {g} kWh", cost: "Coût de la charge",
+    // v1.4.2 : confiance, marge automatique, ombres, neige
+    conf: { learning: "Prévision en apprentissage ({n} jours comparés sur 14)", reliable: "Prévision fiable", medium: "Prévision moyenne", uncertain: "Prévision incertaine" },
+    confErr: "erreur habituelle ±{e} kWh",
+    marginLine: "Marge {kwh} kWh · couvre {n} jours sur 100 ({why})", marginFixed: "Marge {kwh} kWh (fixe, en apprentissage)",
+    whyStock: "le soleil ne remplira pas la batterie demain", whySolar: "le soleil remplira la batterie demain",
+    shadeLine: "Ombres apprises : {spans}", shadeSpan: "−{loss} % de {a} h à {b} h",
+    levelMore: "La prévision solaire annonce {x} fois moins que vos panneaux ne produisent ; le Chef corrige.",
+    levelLess: "La prévision solaire annonce {x} fois plus que vos panneaux ne produisent ; le Chef corrige.",
+    levelDismiss: "C'est normal, ne plus afficher",
+    snowActive: "Neige probable sur les panneaux : production comptée à 0 jusqu'à leur dégagement",
+    snowMorning: "Il a neigé : production du matin comptée à 0 par prudence",
+    snowMelting: "Panneaux dégagés : prévision solaire normale",
+    snowNone: "Détection de la neige : aucune source réglée (Configurer → Sources)",
+    snowBtn: "Neige sur les panneaux", clearBtn: "Panneaux dégagés", zonesBtn: "Régler la zone des panneaux",
+    zones: { title: "Zones de la caméra", panels: "Panneaux", ground: "Sol", draw: "Tracez un rectangle sur l'image.", white: "blanc", save: "Enregistrer", cancel: "Annuler", del: "Supprimer", privacy: "La caméra ne doit filmer que votre propriété, ni la voie publique ni chez les voisins.", noImage: "Image de la caméra indisponible." },
     truncated: "jusqu'à {t} (fin des prévisions)", dayStart: "Début de journée", dayStarts: { off_peak_end: "Fin des HC", off_peak_start: "Début des HC", midnight: "Minuit", fixed: "Heure fixe" },
     help: {
       plan: "Ce que le Chef d'orchestre a décidé pour la prochaine nuit : charger au réseau en heures creuses, ou non, et pourquoi. Touchez le bloc pour le détail.",
@@ -52,6 +67,12 @@ const I18N = {
       nightKept: "La batterie ne descend pas cette nuit : le soleil de demain ne suffira pas à la remplir, et son énergie vaut plus en heures pleines.",
       efficiency: "Mesuré sur 30 jours côté prise : ce qui ressort vers la maison pour ce qui est entré du réseau. Si les compteurs ne le permettent pas, mesuré sur 90 jours en tenant compte du niveau de charge au début et à la fin. Sans mesure fiable (hors 60 à 95 %), le rendement saisi est utilisé.",
       wear: "Le coût d'usure par kWh rendu, lu dans la Rentabilité solaire ou saisi, ajouté au coût d'une recharge.",
+      confidence: "Chaque soir, le Chef garde sa prévision de la journée suivante, puis la compare au réel. La note vient de l'erreur sur le besoin des heures pleines que 9 jours sur 10 n'ont pas dépassée, sur les 30 dernières journées de la même saison : fiable sous 15 % du besoin ou 0,5 kWh, incertaine au-delà de 35 % et 1,5 kWh.",
+      margin: "Marge ajoutée au besoin des heures pleines : l'erreur que N jours sur 100 n'ont pas dépassée. N est calculé chaque soir : un kWh qui manque s'achète en heures pleines ; un kWh chargé en trop ne perd que le rendement, sauf si le soleil de demain remplit la batterie (il prend alors la place du solaire gratuit). Prudent : 10 points de plus ; économe : 10 de moins. Les 14 premiers jours, marge fixe.",
+      shade: "Les prévisions calculent une installation sans obstacle. Le Chef apprend, heure par heure et sur les jours ensoleillés, ce qu'un arbre, une cheminée ou le relief font perdre, et garde ce masque mois par mois pendant un an.",
+      level: "Un écart stable avec la prévision, bien corrigé, est sans conséquence (le modèle météo du service peut être prudent en hiver). À vérifier une fois : puissance crête de chaque champ, inclinaison, orientation, taille de l'onduleur, amortissement du matin et du soir.",
+      snow: "Signes de neige, dans l'ordre choisi (Configurer → Sources) : votre réponse, la caméra des panneaux, la production avec la température, le sol vu par la caméra, la météo. Pendant la neige : 0 toute la journée s'il gèle, sinon 0 jusqu'à midi puis la moitié. Panneaux dégagés : production au-dessus de 50 % de la prévision, caméra sans blanc, votre réponse « Non », ou une journée douce et ensoleillée.",
+      zones: "Tracez un ou plusieurs rectangles sur l'image : « Panneaux » sur les panneaux, « Sol » sur une zone de votre propriété (pelouse, terrasse, toit de l'abri). La part de blanc s'affiche en direct. L'analyse se fait dans la maison, sans IA, et aucune image n'est gardée. La caméra ne doit filmer ni la voie publique ni chez les voisins (règle rappelée par la CNIL). À refaire si la caméra bouge.",
       gain: "Ce que la recharge de cette nuit doit faire économiser demain : l'énergie rendue aux heures pleines, moins son coût en heures creuses, pertes et usure comprises.",
       savings: "Ce que la batterie a évité d'acheter, moins ce qu'a coûté sa recharge et le surplus qu'elle a pris au lieu de le revendre. La Rentabilité solaire compte la même chose sur toute la vie de la batterie.",
       days: "Le plan découpé en journées, à partir de l'heure de début choisie dans les réglages rapides. Le Chef ne décide que la prochaine nuit : la nuit suivante sera décidée la veille au soir.",
@@ -90,6 +111,21 @@ const I18N = {
     chargeLine: "Charge {kwh} kWh from {from} to {to}", targetSoc: "target SOC {soc} %", noCharge: "No charge", decidedEve: "Charge decided the evening before",
     reserveLine: "Reserve {soc} % from {from} to {to}", nightFloor: "Night on battery down to {soc} %",
     socLine: "Battery: {a} % → low {b} % → {c} %", energyLine: "Solar {s} kWh · use {c} kWh · grid {g} kWh", cost: "Charge cost",
+    // v1.4.2: confidence, automatic margin, shade, snow
+    conf: { learning: "Forecast learning ({n} of 14 days compared)", reliable: "Reliable forecast", medium: "Average forecast", uncertain: "Uncertain forecast" },
+    confErr: "usual error ±{e} kWh",
+    marginLine: "Margin {kwh} kWh · covers {n} days out of 100 ({why})", marginFixed: "Margin {kwh} kWh (fixed, learning)",
+    whyStock: "the sun will not fill the battery tomorrow", whySolar: "the sun will fill the battery tomorrow",
+    shadeLine: "Learned shade: {spans}", shadeSpan: "−{loss} % from {a}:00 to {b}:00",
+    levelMore: "The solar forecast announces {x} times less than your panels produce; the conductor corrects it.",
+    levelLess: "The solar forecast announces {x} times more than your panels produce; the conductor corrects it.",
+    levelDismiss: "This is normal, stop showing",
+    snowActive: "Snow likely on the panels: production counted as 0 until they are clear",
+    snowMorning: "It snowed: morning production counted as 0 to be safe",
+    snowMelting: "Panels clear: normal solar forecast",
+    snowNone: "Snow detection: no source set (Configure → Sources)",
+    snowBtn: "Snow on the panels", clearBtn: "Panels clear", zonesBtn: "Set the panel zone",
+    zones: { title: "Camera zones", panels: "Panels", ground: "Ground", draw: "Draw a rectangle on the image.", white: "white", save: "Save", cancel: "Cancel", del: "Delete", privacy: "The camera must only film your own property, never the street or the neighbours.", noImage: "Camera image unavailable." },
     truncated: "until {t} (end of forecast)", dayStart: "Day start", dayStarts: { off_peak_end: "End of off-peak", off_peak_start: "Start of off-peak", midnight: "Midnight", fixed: "Fixed time" },
     help: {
       plan: "What the Energy conductor decided for the next night: charge from the grid during off-peak hours or not, and why. Tap the block for details.",
@@ -97,6 +133,12 @@ const I18N = {
       nightKept: "The battery does not go down tonight: tomorrow's sun will not be enough to refill it, and its energy is worth more at peak hours.",
       efficiency: "Measured at the plug over 30 days: what comes out to the house for what came in from the grid. If the meters do not allow it, measured over 90 days taking the charge level at the start and the end into account. Without a reliable measurement (outside 60 to 95 %), the entered efficiency is used.",
       wear: "The wear cost per kWh delivered, read from Solar payback or entered, added to the cost of a charge.",
+      confidence: "Every evening the conductor keeps its forecast for the next day, then compares it with reality. The rating comes from the peak-hour need error that 9 days out of 10 did not exceed, over the last 30 days of the same season: reliable below 15 % of the need or 0.5 kWh, uncertain above 35 % and 1.5 kWh.",
+      margin: "Margin added to the peak-hour need: the error that N days out of 100 did not exceed. N is computed every evening: a missing kWh is bought at peak price; an extra charged kWh only loses the efficiency, unless tomorrow's sun fills the battery (it then takes the place of free solar). Cautious: 10 points more; economical: 10 less. The first 14 days, fixed margin.",
+      shade: "Forecasts compute an installation without obstacles. The conductor learns, hour by hour on sunny days, what a tree, a chimney or the terrain take away, and keeps this mask month by month for a year.",
+      level: "A stable gap with the forecast, well corrected, has no consequence (the service's weather model can be cautious in winter). Worth checking once: peak power of each array, tilt, azimuth, inverter size, morning and evening damping.",
+      snow: "Snow signs, in the chosen order (Configure → Sources): your answer, the panel camera, production with temperature, the ground seen by the camera, the weather. During snow: 0 all day if it freezes, otherwise 0 until noon then half. Panels clear: production above 50 % of the forecast, camera without white, your answer No, or a mild sunny day.",
+      zones: "Draw one or more rectangles on the image: Panels on the panels, Ground on an area of your own property (lawn, terrace, shed roof). The white share is shown live. Analysis happens at home, without AI, and no image is kept. The camera must film neither the street nor the neighbours. Redo it if the camera moves.",
       gain: "What tonight's charge should save tomorrow: the energy delivered at peak hours, minus its off-peak cost, losses and wear included.",
       savings: "What the battery avoided buying, minus the cost of charging it and of the surplus it took instead of selling it. Solar payback counts the same over the whole life of the battery.",
       days: "The plan cut into days, from the start time chosen in the quick settings. The conductor only decides the next night: the following one is decided the evening before.",
@@ -217,6 +259,7 @@ class ChefOrchestreCard extends HTMLElement {
   /* ---------------------------------------- rendu ---------------------------------------- */
   _render() {
     if (!this._hass || !this._config) return;
+    if (this._zoneEdit) return; // v1.4.2 : éditeur de zones ouvert
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._ents = this._resolve();
     if (!this._ents) {
@@ -301,6 +344,7 @@ class ChefOrchestreCard extends HTMLElement {
         ${hp("plan")}
         ${night}
         ${details}
+        ${this._precision(a, ib, hp)}
 
         ${alerts.map(([i, m, c]) => `<div class="alert ${c}"><ha-icon icon="${i}"></ha-icon><span>${esc(m)}</span></div>`).join("")}
 
@@ -320,6 +364,158 @@ class ChefOrchestreCard extends HTMLElement {
       </ha-card>`;
     this.shadowRoot.innerHTML = html;
     this._wire(steps);
+  }
+
+  /* ------------------- v1.4.2 : confiance, marge, ombres, information solaire, neige ------------------- */
+  _precision(a, ib, hp) {
+    const t = this._t;
+    const c = (s, map) => Object.entries(map).reduce((acc, [k, v]) => acc.replace(`{${k}}`, v), s);
+    const out = [];
+    const conf = a.confidence || {};
+    if (conf.note) {
+      let txt = c(t.conf[conf.note] || conf.note, { n: conf.days ?? 0 });
+      if (conf.note !== "learning" && conf.error_90 != null) txt += ` · ${c(t.confErr, { e: this._nf(conf.error_90, 1) })}`;
+      out.push(`<div class="pl"><ha-icon icon="mdi:target"></ha-icon><span>${esc(txt)}${ib("confidence")}</span></div>${hp("confidence")}`);
+    }
+    if (a.margin_kwh != null) {
+      const txt = a.margin_source === "adaptive"
+        ? c(t.marginLine, { kwh: this._nf(a.margin_kwh, 1), n: a.margin_coverage, why: a.margin_reason === "solar" ? t.whySolar : t.whyStock })
+        : c(t.marginFixed, { kwh: this._nf(a.margin_kwh, 1) });
+      out.push(`<div class="pl"><ha-icon icon="mdi:shield-half-full"></ha-icon><span>${esc(txt)}${ib("margin")}</span></div>${hp("margin")}`);
+    }
+    const sol = a.solar || {};
+    if (Array.isArray(sol.shaded_hours) && sol.shaded_hours.length) {
+      const spans = sol.shaded_hours.map((x) => c(t.shadeSpan, { loss: x.loss, a: x.start, b: x.end })).join(", ");
+      out.push(`<div class="pl"><ha-icon icon="mdi:tree-outline"></ha-icon><span>${esc(c(t.shadeLine, { spans }))}${ib("shade")}</span></div>${hp("shade")}`);
+    }
+    const f = num(sol.correction_factor);
+    if (sol.level_notice && f) {
+      const txt = f >= 1 ? c(t.levelMore, { x: this._nf(f, 1) }) : c(t.levelLess, { x: this._nf(1 / f, 1) });
+      out.push(`<div class="note"><ha-icon icon="mdi:information-outline"></ha-icon><span>${esc(txt)}${ib("level")}</span>
+        <button class="mini" id="dismiss">${esc(t.levelDismiss)}</button></div>${hp("level")}`);
+    }
+    if (a.snow_detection && a.snow_detection !== "off") {
+      const active = ["forecast", "observed", "seen", "confirmed"].includes(a.snow);
+      let txt = "", icon = "mdi:snowflake";
+      if (active) txt = a.snow_morning_only ? t.snowMorning : t.snowActive;
+      else if (a.snow === "melting") { txt = t.snowMelting; icon = "mdi:snowflake-melt"; }
+      else if (a.snow_detection === "none") { txt = t.snowNone; icon = "mdi:snowflake-off"; }
+      const line = txt
+        ? `<div class="note ${active ? "snow" : ""}"><ha-icon icon="${icon}"></ha-icon><span>${esc(txt)}${ib("snow")}</span></div>`
+        : "";
+      const btns = `<div class="sbtn">
+          <button class="mini" id="snowyes">${esc(t.snowBtn)}</button>
+          ${active ? `<button class="mini" id="snowno">${esc(t.clearBtn)}</button>` : ""}
+          ${a.camera_entity ? `<button class="mini" id="zones">${esc(t.zonesBtn)}</button>${ib("zones")}` : ""}
+          ${txt ? "" : ib("snow")}
+        </div>`;
+      out.push(`${line}${btns}${hp("snow")}${a.camera_entity ? hp("zones") : ""}`);
+    }
+    return out.length ? `<div class="prec">${out.join("")}</div>` : "";
+  }
+
+  /* ---------------------------------- éditeur des zones de la caméra ---------------------------------- */
+  _openZones(a) {
+    const cam = a.camera_entity && this._hass.states[a.camera_entity];
+    this._zoneEdit = {
+      zones: (a.camera_zones || []).map((z) => ({ ...z })),
+      kind: "panels",
+      src: cam?.attributes?.entity_picture,
+    };
+    this._drawZones();
+  }
+  _drawZones() {
+    const t = this._t, z = this._zoneEdit, tz = t.zones;
+    const root = this.shadowRoot;
+    root.querySelector(".zed")?.remove();
+    const el = document.createElement("div");
+    el.className = "zed";
+    el.innerHTML = `
+      <div class="zbox">
+        <div class="sec-title">${esc(tz.title)}</div>
+        <div class="zprivacy"><ha-icon icon="mdi:shield-account-outline"></ha-icon>${esc(tz.privacy)}</div>
+        <div class="chips">
+          <button class="chip ${z.kind === "panels" ? "sel" : ""}" data-kind="panels">${esc(tz.panels)}</button>
+          <button class="chip ${z.kind === "ground" ? "sel" : ""}" data-kind="ground">${esc(tz.ground)}</button>
+          <span class="zhint">${esc(tz.draw)}</span>
+        </div>
+        <div class="zimg">
+          ${z.src ? `<img id="zimg" src="${esc(z.src)}"/>` : `<div class="zerr">${esc(tz.noImage)}</div>`}
+          <canvas id="zcan"></canvas>
+        </div>
+        <div class="zlist"></div>
+        <div class="zact"><button class="mini" id="zcancel">${esc(tz.cancel)}</button><button class="recalc" id="zsave">${esc(tz.save)}</button></div>
+      </div>`;
+    root.querySelector("ha-card").appendChild(el);
+    const img = el.querySelector("#zimg"), can = el.querySelector("#zcan");
+    const paint = (draft) => {
+      if (!img || !img.naturalWidth) return;
+      can.width = img.clientWidth; can.height = img.clientHeight;
+      const g = can.getContext("2d");
+      g.clearRect(0, 0, can.width, can.height);
+      for (const q of [...z.zones, ...(draft ? [draft] : [])]) {
+        g.strokeStyle = q.kind === "panels" ? "#4a90d9" : "#26c6a8";
+        g.lineWidth = 2;
+        g.strokeRect(q.x / 100 * can.width, q.y / 100 * can.height, q.w / 100 * can.width, q.h / 100 * can.height);
+      }
+    };
+    // Part de blanc en direct, avec la même règle que le Chef (pixel clair et peu coloré)
+    const measure = () => {
+      if (!img || !img.naturalWidth) return;
+      try {
+        const off = document.createElement("canvas");
+        const w = Math.min(320, img.naturalWidth), h = Math.round(w * img.naturalHeight / img.naturalWidth);
+        off.width = w; off.height = h;
+        const g = off.getContext("2d");
+        g.drawImage(img, 0, 0, w, h);
+        for (const q of z.zones) {
+          const x0 = Math.floor(q.x / 100 * w), y0 = Math.floor(q.y / 100 * h);
+          const ww = Math.max(1, Math.floor(q.w / 100 * w)), hh = Math.max(1, Math.floor(q.h / 100 * h));
+          const d = g.getImageData(x0, y0, ww, hh).data;
+          let white = 0, n = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const hi = Math.max(d[i], d[i + 1], d[i + 2]), lo = Math.min(d[i], d[i + 1], d[i + 2]);
+            if (lo >= 150 && hi - lo <= 40) white++;
+            n++;
+          }
+          q.white = n ? white / n : null;
+        }
+      } catch (e) { /* image illisible par le navigateur : pas de mesure en direct */ }
+    };
+    const refresh = () => { measure(); this._zoneList(el); paint(); };
+    if (img) img.addEventListener("load", refresh);
+    let start = null;
+    const pos = (ev) => {
+      const r = can.getBoundingClientRect();
+      return [Math.min(Math.max((ev.clientX - r.left) / r.width * 100, 0), 100), Math.min(Math.max((ev.clientY - r.top) / r.height * 100, 0), 100)];
+    };
+    const rect = (p, q) => ({ x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(p[0] - q[0]), h: Math.abs(p[1] - q[1]), kind: z.kind });
+    can.addEventListener("pointerdown", (ev) => { start = pos(ev); can.setPointerCapture(ev.pointerId); });
+    can.addEventListener("pointermove", (ev) => { if (start) paint(rect(start, pos(ev))); });
+    can.addEventListener("pointerup", (ev) => {
+      if (!start) return;
+      const q = rect(start, pos(ev));
+      start = null;
+      if (q.w >= 1 && q.h >= 1) z.zones.push(q);
+      refresh();
+    });
+    el.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("click", () => { z.kind = b.dataset.kind; this._drawZones(); }));
+    el.querySelector("#zcancel").addEventListener("click", () => { this._zoneEdit = null; this._sig = null; this._render(); });
+    el.querySelector("#zsave").addEventListener("click", async () => {
+      const zones = z.zones.map(({ x, y, w, h, kind }) => ({ x: +x.toFixed(2), y: +y.toFixed(2), w: +w.toFixed(2), h: +h.toFixed(2), kind }));
+      await this._call(DOMAIN, "set_camera_zones", { zones });
+      this._zoneEdit = null; this._sig = null; this._render();
+    });
+    this._zoneList(el);
+    if (img && img.complete) refresh();
+  }
+  _zoneList(el) {
+    const z = this._zoneEdit, tz = this._t.zones;
+    const list = el.querySelector(".zlist");
+    if (!list || !z) return;
+    list.innerHTML = z.zones.map((q, i) => `<div class="zrow"><i class="sw ${q.kind}"></i>${esc(tz[q.kind])} · ${q.white != null ? `${Math.round(q.white * 100)} % ${esc(tz.white)}` : "—"}
+      <button class="mini" data-del="${i}">${esc(tz.del)}</button></div>`).join("");
+    list.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { z.zones.splice(+b.dataset.del, 1); this._drawZones(); }));
   }
 
   _money(v) {
@@ -557,6 +753,12 @@ class ChefOrchestreCard extends HTMLElement {
       root.querySelector(`.help[data-for="${k}"]`)?.classList.toggle("show", this._open.has(k));
     }));
     root.getElementById("recalc")?.addEventListener("click", () => this._call("button", "press", { entity_id: this._ents.recalculate }));
+    // v1.4.2 : neige, zones de la caméra, information du solaire
+    const pa = this._st("night_plan")?.attributes || {};
+    root.getElementById("snowyes")?.addEventListener("click", () => this._call(DOMAIN, "snow_answer", { answer: "yes" }));
+    root.getElementById("snowno")?.addEventListener("click", () => this._call(DOMAIN, "snow_answer", { answer: "no" }));
+    root.getElementById("dismiss")?.addEventListener("click", () => this._call(DOMAIN, "dismiss_solar_notice", {}));
+    root.getElementById("zones")?.addEventListener("click", () => this._openZones(pa));
 
     const hit = root.getElementById("hit");
     const svg = root.getElementById("svg");
@@ -630,7 +832,7 @@ class ChefOrchestreCardEditor extends HTMLElement {
 const STYLE = `
   :host { display: block; --c-muted: var(--secondary-text-color); --c-panel: rgba(127,127,127,.12); --c-line: rgba(127,127,127,.22);
           --c-blue: #4a90d9; --c-teal: #26c6a8; --c-amber: #ffb300; --c-red: #ef5350; --c-orange: #ff9800; }
-  ha-card { padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; container-type: inline-size;
+  ha-card { position: relative; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; container-type: inline-size;
     background: linear-gradient(160deg,
       color-mix(in srgb, var(--plan) 10%, var(--ha-card-background, var(--card-background-color))) 0%,
       var(--ha-card-background, var(--card-background-color)) 60%); }
@@ -720,6 +922,24 @@ const STYLE = `
   .note { display: flex; gap: 8px; align-items: center; font-size: .88em; padding: 7px 10px; border-radius: 10px; background: var(--c-panel); }
   .note.ok { background: color-mix(in srgb, var(--c-teal) 14%, transparent); }
   .note ha-icon { flex: none; color: var(--c-muted); }
+  .prec { display: flex; flex-direction: column; gap: 4px; }
+  .pl { display: flex; gap: 8px; align-items: center; font-size: .82em; color: var(--c-muted); padding: 0 4px; }
+  .pl ha-icon { --mdc-icon-size: 18px; flex: none; }
+  .note.snow { background: color-mix(in srgb, #4a90d9 16%, transparent); }
+  .sbtn { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 4px; }
+  .mini { font: inherit; font-size: .8em; border: 1px solid var(--divider-color, #ccc); background: none; color: inherit; border-radius: 14px; padding: 3px 10px; cursor: pointer; }
+  .hidden { display: none; }
+  .zed { position: absolute; inset: 0; background: var(--card-background-color, #fff); z-index: 5; overflow: auto; border-radius: inherit; }
+  .zbox { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+  .zprivacy { display: flex; gap: 6px; align-items: center; font-size: .8em; color: var(--c-muted); }
+  .zhint { font-size: .8em; color: var(--c-muted); align-self: center; }
+  .zimg { position: relative; }
+  .zimg img { width: 100%; display: block; border-radius: 8px; }
+  .zimg canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  .zerr { padding: 20px; text-align: center; color: var(--c-muted); }
+  .zrow { display: flex; gap: 8px; align-items: center; font-size: .85em; }
+  .sw.panels { background: #4a90d9; } .sw.ground { background: #26c6a8; }
+  .zact { display: flex; gap: 8px; justify-content: flex-end; }
   .details { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .8em; color: var(--c-muted); }
   .days { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .day { background: var(--c-panel); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; min-width: 0; }

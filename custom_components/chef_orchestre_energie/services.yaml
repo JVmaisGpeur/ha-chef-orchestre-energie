@@ -46,3 +46,39 @@ full_charge:
             - "tonight"
             - "now"
             - "skip"
+
+snow_answer:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    answer:
+      required: true
+      selector:
+        select:
+          translation_key: snow_answer
+          options:
+            - "yes"
+            - "no"
+
+set_camera_zones:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    zones:
+      required: true
+      selector:
+        object:
+
+dismiss_solar_notice:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie

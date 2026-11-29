@@ -8,10 +8,18 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import device_registry as dr, selector
 
 from . import sources as src
 from .const import (
+    CONF_OUTDOOR_TEMP,
+    CONF_SNOW_CAMERA,
+    CONF_SNOW_ORDER,
+    CONF_SNOW_RISK,
+    CONF_WEATHER_ENTITY,
+    SNOW_RISKS,
+    SNOW_SOURCES,
     BATTERY_DOMAIN,
     BATTERY_MIN_VERSION,
     CONF_AUTO_START,
@@ -171,6 +179,49 @@ def _sources_schema(hass, cur: dict, only_multiple: bool = False) -> vol.Schema:
     if len(solar) > 1 or not only_multiple:
         fields[vol.Required(CONF_SOLAR_ENTRIES, default=solar_default)] = _list(solar, multiple=True)
     return vol.Schema(fields)
+
+
+SNOW_ENTITIES = (CONF_WEATHER_ENTITY, CONF_OUTDOOR_TEMP, CONF_SNOW_CAMERA)
+
+
+def _snow_order_selector() -> selector.SelectSelector:
+    """Les cinq signes de neige, à classer (glisser-déposer si Home Assistant le permet)."""
+    cfg: dict[str, Any] = {
+        "options": SNOW_SOURCES,
+        "translation_key": "snow_order",
+        "multiple": True,
+        "mode": selector.SelectSelectorMode.LIST,
+    }
+    try:
+        return selector.SelectSelector(selector.SelectSelectorConfig(**cfg, reorder=True))
+    except Exception:  # noqa: BLE001 - Home Assistant sans « reorder » (avant 2025.x)
+        return selector.SelectSelector(selector.SelectSelectorConfig(**cfg))
+
+
+def _snow_section(cur: dict) -> dict:
+    """v1.4.2 (Q5) : sources facultatives de la neige, repliées dans l'écran Sources."""
+    order = [s for s in cur.get(CONF_SNOW_ORDER) or SNOW_SOURCES if s in SNOW_SOURCES]
+    fields = {
+        _opt(CONF_WEATHER_ENTITY, cur): selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
+        _opt(CONF_OUTDOOR_TEMP, cur): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+        ),
+        _opt(CONF_SNOW_CAMERA, cur): selector.EntitySelector(selector.EntitySelectorConfig(domain="camera")),
+        vol.Required(CONF_SNOW_ORDER, default=order): _snow_order_selector(),
+        vol.Required(CONF_SNOW_RISK, default=cur.get(CONF_SNOW_RISK, "auto")): _choice(SNOW_RISKS, "snow_risk"),
+    }
+    return {vol.Required("snow"): section(vol.Schema(fields), {"collapsed": True})}
+
+
+def _flatten_snow(user_input: dict) -> dict:
+    out = {k: v for k, v in user_input.items() if k != "snow"}
+    snow = dict(user_input.get("snow") or {})
+    for k in SNOW_ENTITIES:
+        snow.setdefault(k, None)
+    order = [s for s in snow.get(CONF_SNOW_ORDER) or [] if s in SNOW_SOURCES]
+    snow[CONF_SNOW_ORDER] = order + [s for s in SNOW_SOURCES if s not in order]
+    out.update(snow)
+    return out
 
 
 def _auto_sources(hass) -> dict[str, Any]:
@@ -637,10 +688,11 @@ class ChefOptionsFlow(OptionsFlow):
             ):
                 errors[CONF_BATTERY_DEVICE] = "battery_version"
             else:
-                return self._save(_clean(user_input, (CONF_TARIFF_ENTRY,)))
+                return self._save(_clean(_flatten_snow(user_input), (CONF_TARIFF_ENTRY,)))
+        schema = _sources_schema(self.hass, self._cur).extend(_snow_section(self._cur))
         return self.async_show_form(
             step_id="sources",
-            data_schema=_sources_schema(self.hass, self._cur),
+            data_schema=schema,
             errors=errors,
             description_placeholders=_placeholders(),
         )

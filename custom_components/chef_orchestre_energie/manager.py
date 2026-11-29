@@ -114,7 +114,6 @@ from .consumption import (
     ConsumptionProfile,
     ac_efficiency,
     cycle_efficiency,
-    correction_factor,
     hourly_changes,
     measured_efficiency,
     within_efficiency_bounds,
@@ -163,6 +162,7 @@ from .planner import (
     import_limit_w,
     wants_full_charge,
 )
+from .precision import PrecisionMixin
 from .soc_keeper import VERSION as KEEPER_VERSION, SocKeeper, Target
 from .timeline import (
     at,
@@ -179,7 +179,7 @@ _LOGGER = logging.getLogger(__name__)
 STEP = timedelta(minutes=STEP_MINUTES)
 
 
-class Orchestrator:
+class Orchestrator(PrecisionMixin):
     """Un Chef d'orchestre par entrée de configuration."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -287,6 +287,8 @@ class Orchestrator:
         self._battery_range_kwh: float | None = None
         self._suspect_shown: list[str] | None = None  # R2 : réparation « SOC min égal à la réserve » affichée
         self._soc_checked: datetime | None = None  # dernier passage de _async_apply_soc
+        # v1.4.2 : journal, confiance, marge automatique, ombres, neige
+        self._precision_init()
 
     # ------------------------------------------------------------ cycle de vie
     async def async_start(self) -> None:
@@ -314,6 +316,8 @@ class Orchestrator:
         excl = self._excluded_sources()
         if excl:
             self._unsubs.append(async_track_state_change_event(hass, excl, self._on_excluded_change))
+        # v1.4.2 (Q5) : réponse « Neige sur les panneaux ? » depuis la notification
+        self._unsubs.append(hass.bus.async_listen("mobile_app_notification_action", self._on_notification_action))
         # Puissance au tableau : affichage en direct, sans recalcul du plan
         if self.cfg.get(CONF_POWER_SENSOR):
             self._unsubs.append(
@@ -346,6 +350,12 @@ class Orchestrator:
         et y mettait à jour les entités : Home Assistant le signale comme dangereux.
         """
         self._notify_listeners()
+
+    @callback
+    def _on_notification_action(self, event: Event) -> None:
+        action = (event.data or {}).get("action")
+        if action:
+            self.hass.async_create_task(self.async_on_notification_action(action))
 
     @callback
     def _notify_listeners(self) -> None:
@@ -388,6 +398,7 @@ class Orchestrator:
         self.router_control = {r["device_id"]: bool(saved.get(r["device_id"], True)) for r in self.routers}
         self.fullcharge = FullChargeTracker(data.get("fullcharge"))
         self._fc_notified = data.get("fc_notified")
+        self._precision_restore(data)
         ov = data.get("override")
         if ov and dt_util.parse_datetime(ov.get("until", "")) and dt_util.parse_datetime(
             ov["until"]
@@ -423,6 +434,7 @@ class Orchestrator:
             "router_control": self.router_control,
             "fullcharge": self.fullcharge.dump(),
             "fc_notified": self._fc_notified,
+            **self._precision_dump(),
         }
 
     def _save(self) -> None:
@@ -872,8 +884,8 @@ class Orchestrator:
             plan = Plan(PLAN_MISSING_DATA, REASON_MISSING_DATA)
             plan.night_on_battery = "unavailable" if p1_wanted else "off"
             return plan
-        factor = self.solar_factor if self.cfg[CONF_SOLAR_CORRECTION] else 1.0
-        solar = [v * factor for v in spread(periods, starts, STEP)]
+        # v1.4.2 : niveau × ombres apprises de l'heure × part comptée pendant la neige (Q4, Q5)
+        solar = [v * self.solar_step_factor(t) for v, t in zip(spread(periods, starts, STEP), starts)]
         self._remember_solar(periods)
 
         battery = self._battery()
@@ -913,11 +925,13 @@ class Orchestrator:
         self._router_plan_windows(now)
         for st in steps:
             st.loads_w = self._loads_w(st.start, now)
+        # v1.4.2 : journal du soir (Q1) et marge automatique du jour visé (Q3)
+        prudence = self._precision_plan_inputs(steps, battery, now, periods)
         settings = Settings(
             efficiency=self.efficiency_used,
             wear_eur_kwh=self._wear(),
             gain_threshold=self.gain_threshold,
-            safety_margin=PROFILES.get(self.profile_name, 0.10),
+            safety_margin=prudence,
             import_limit_w=self.import_limit,
             finish_advance_min=int(self.cfg[CONF_FINISH_ADVANCE]),
             # P1 : seulement avec une prévision solaire lue à l'instant (sinon la nuit
@@ -1184,21 +1198,18 @@ class Orchestrator:
                 measured = None
         self.measured_efficiency = measured
 
-        # Facteur de correction solaire sur 14 jours
+        # v1.4.2 : réel des journées passées (journal, Q1), niveau du solaire sur 14 jours
+        # et ombres apprises (Q4), confiance (Q2)
         actual_ids = self._solar_actual_ids
-        if actual_ids and self.cfg[CONF_SOLAR_CORRECTION]:
+        solar_series: dict[datetime, float] | None = None
+        if actual_ids:
             s_start = end - timedelta(days=SOLAR_FACTOR_DAYS + 1)
             got = await src.async_hourly_sums(hass, actual_ids, s_start, end)
-            by_day: dict[str, float] = defaultdict(float)
+            solar_series = defaultdict(float)
             for pts in got.values():
                 for ts, v in hourly_changes(pts):
-                    by_day[ts.date().isoformat()] += v
-            pairs = [
-                (self.solar_history[d], by_day[d])
-                for d in self.solar_history
-                if d in by_day and d < end.date().isoformat()
-            ]
-            self.solar_factor = correction_factor(pairs)
+                    solar_series[ts] += v
+        self._precision_learn(dict(hourly), solar_series, end)
         self._save()
 
     # ------------------------------------------------------------ pilotage
@@ -1206,6 +1217,15 @@ class Orchestrator:
         await self._async_accumulate_savings()
         await self._async_check_end_of_window()
         if self._observe_full_charge(dt_util.now()):
+            await self.async_update_plan()
+            return
+        # v1.4.2 (Q5) : signes de neige ; un changement refait le plan
+        try:
+            snow_changed = await self._async_snow_tick(dt_util.now())
+        except Exception:  # noqa: BLE001 - la neige ne doit jamais arrêter le pilotage
+            _LOGGER.exception("Détection de la neige impossible")
+            snow_changed = False
+        if snow_changed:
             await self.async_update_plan()
             return
         await self._async_control()

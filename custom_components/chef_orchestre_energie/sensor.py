@@ -23,6 +23,15 @@ from .manager import Orchestrator
 from .planner import PLAN_STATES, Plan
 
 
+def _reliability(o: Orchestrator) -> str:
+    """Valeurs inchangées (contrat) ; « bonne » seulement quand la confiance est « fiable » (v1.4.2)."""
+    value = o.profile.reliability
+    c = o.confidence_info
+    if value == "good" and c is not None and c.note not in ("reliable", "learning"):
+        return "medium"
+    return value
+
+
 @dataclass(frozen=True, kw_only=True)
 class ChefSensorDescription(SensorEntityDescription):
     value_fn: Callable[[Orchestrator, Plan | None], Any]
@@ -99,7 +108,14 @@ SENSORS: tuple[ChefSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=RELIABILITIES,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda o, p: o.profile.reliability,
+        value_fn=lambda o, p: _reliability(o),
+    ),
+    # v1.4.2 (Q2) : confiance mesurée sur les erreurs réelles
+    ChefSensorDescription(
+        key="forecast_confidence",
+        native_unit_of_measurement=PERCENTAGE,
+        suggested_display_precision=0,
+        value_fn=lambda o, p: None if o.confidence_info is None else o.confidence_info.percent,
     ),
 )
 
@@ -227,6 +243,10 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "night_floor_soc": plan.night_floor_soc,
                 "tomorrow_need_kwh": None if plan.next_peak_need_kwh is None else round(plan.next_peak_need_kwh, 2),
                 "tomorrow_overflow_kwh": plan.next_peak_overflow_kwh,
+                # v1.4.2 : marge automatique (Q3), confiance (Q2), neige (Q5)
+                **self.orch.precision_attributes(),
+                "confidence": self.orch.confidence_attributes(),
+                "solar": self.orch.solar_attributes(),
                 # v1.4.0 (ex-1.3.7, A3) : plan du jour et du lendemain
                 **self._days(plan),
                 "hourly_plan": [
@@ -290,9 +310,11 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "estimated": sc.estimated,
             }
         if key == "forecast_solar":
-            return {"correction_factor": self.orch.solar_factor}
+            return self.orch.solar_attributes()
         if key == "forecast_reliability":
             return {"days_of_data": self.orch.profile.days_of_data}
+        if key == "forecast_confidence":
+            return self.orch.confidence_attributes()
         return None
 
     def _days(self, plan: Plan) -> dict[str, Any]:
