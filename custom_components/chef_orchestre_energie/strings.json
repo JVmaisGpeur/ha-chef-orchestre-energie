@@ -752,7 +752,7 @@
         },
         "zones": {
           "name": "Zones",
-          "description": "List of {x, y, w, h, kind} in %, kind = panels or ground."
+          "description": "List of zones (x, y, w, h in percent of the image, kind: panels or ground)."
         }
       }
     },
