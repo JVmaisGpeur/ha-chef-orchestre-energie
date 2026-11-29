@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3 – 29/11/2026
+
+- **Correction** : « Ordre des signes de neige » (Configurer → Sources → Neige sur les panneaux) s'affichait en cases à cocher, qui ne permettent pas de choisir un ordre : Home Assistant n'accepte le glisser-déposer que pour les entités. Il devient cinq listes déroulantes, du « 1er signe consulté » au « 5e signe ». Un signe choisi deux fois garde son meilleur rang ; un signe oublié passe à la fin. L'ordre déjà enregistré est repris.
+
 ## 1.4.2 – 29/11/2026
 
 Le Chef devient plus précis avec le temps : il compare chaque prévision au réel, règle sa marge sur ses erreurs, apprend les ombres sur les panneaux et tient compte de la neige.

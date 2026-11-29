@@ -223,7 +223,8 @@ async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
     valeurs = r["data_schema"]({"snow": {}})
     valeurs["snow"] = {
         "outdoor_temperature": "sensor.temperature_exterieure",
-        "snow_order": ["weather", "answer"],
+        "snow_order_1": "weather", "snow_order_2": "answer", "snow_order_3": "weather",
+        "snow_order_4": "camera", "snow_order_5": "production",
         "snow_risk": "auto",
     }
     r = await opts.async_configure(r["flow_id"], valeurs)
@@ -231,8 +232,9 @@ async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     entry = hass.config_entries.async_get_entry(entry.entry_id)
     assert entry.options["outdoor_temperature"] == "sensor.temperature_exterieure"
-    # l'ordre choisi d'abord, les signes oubliés ensuite
+    # l'ordre des rangs ; un signe choisi deux fois garde son meilleur rang, l'oublié va à la fin
     assert entry.options["snow_order"] == ["weather", "answer", "camera", "production", "ground"]
+    assert "snow_order_1" not in entry.options
     assert entry.options["snow_camera"] is None
     assert entry.state is config_entries.ConfigEntryState.LOADED
 

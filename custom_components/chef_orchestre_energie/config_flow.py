@@ -184,30 +184,25 @@ def _sources_schema(hass, cur: dict, only_multiple: bool = False) -> vol.Schema:
 SNOW_ENTITIES = (CONF_WEATHER_ENTITY, CONF_OUTDOOR_TEMP, CONF_SNOW_CAMERA)
 
 
-def _snow_order_selector() -> selector.SelectSelector:
-    """Les cinq signes de neige, à classer (glisser-déposer si Home Assistant le permet)."""
-    cfg: dict[str, Any] = {
-        "options": SNOW_SOURCES,
-        "translation_key": "snow_order",
-        "multiple": True,
-        "mode": selector.SelectSelectorMode.LIST,
-    }
-    try:
-        return selector.SelectSelector(selector.SelectSelectorConfig(**cfg, reorder=True))
-    except Exception:  # noqa: BLE001 - Home Assistant sans « reorder » (avant 2025.x)
-        return selector.SelectSelector(selector.SelectSelectorConfig(**cfg))
+# Ordre des signes : une liste déroulante par rang (1er … 5e). Home Assistant n'accepte pas
+# « reorder » sur une liste de choix, et des cases à cocher ne disent pas l'ordre (v1.4.3).
+SNOW_RANKS = [f"snow_order_{i}" for i in range(1, len(SNOW_SOURCES) + 1)]
 
 
 def _snow_section(cur: dict) -> dict:
     """v1.4.2 (Q5) : sources facultatives de la neige, repliées dans l'écran Sources."""
     order = [s for s in cur.get(CONF_SNOW_ORDER) or SNOW_SOURCES if s in SNOW_SOURCES]
+    order += [s for s in SNOW_SOURCES if s not in order]
     fields = {
         _opt(CONF_WEATHER_ENTITY, cur): selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
         _opt(CONF_OUTDOOR_TEMP, cur): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
         ),
         _opt(CONF_SNOW_CAMERA, cur): selector.EntitySelector(selector.EntitySelectorConfig(domain="camera")),
-        vol.Required(CONF_SNOW_ORDER, default=order): _snow_order_selector(),
+        **{
+            vol.Required(rank, default=order[i]): _choice(SNOW_SOURCES, "snow_order")
+            for i, rank in enumerate(SNOW_RANKS)
+        },
         vol.Required(CONF_SNOW_RISK, default=cur.get(CONF_SNOW_RISK, "auto")): _choice(SNOW_RISKS, "snow_risk"),
     }
     return {vol.Required("snow"): section(vol.Schema(fields), {"collapsed": True})}
@@ -218,7 +213,11 @@ def _flatten_snow(user_input: dict) -> dict:
     snow = dict(user_input.get("snow") or {})
     for k in SNOW_ENTITIES:
         snow.setdefault(k, None)
-    order = [s for s in snow.get(CONF_SNOW_ORDER) or [] if s in SNOW_SOURCES]
+    order: list[str] = []
+    for rank in SNOW_RANKS:  # un signe choisi deux fois garde son meilleur rang
+        choice = snow.pop(rank, None)
+        if choice in SNOW_SOURCES and choice not in order:
+            order.append(choice)
     snow[CONF_SNOW_ORDER] = order + [s for s in SNOW_SOURCES if s not in order]
     out.update(snow)
     return out

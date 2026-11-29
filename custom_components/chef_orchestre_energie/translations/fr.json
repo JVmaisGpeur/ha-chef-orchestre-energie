@@ -198,15 +198,19 @@
               "weather_entity": "Entité météo",
               "outdoor_temperature": "Température extérieure",
               "snow_camera": "Caméra des panneaux",
-              "snow_order": "Ordre des signes de neige",
+              "snow_order_1": "1er signe consulté",
+              "snow_order_2": "2e signe",
+              "snow_order_3": "3e signe",
+              "snow_order_4": "4e signe",
+              "snow_order_5": "5e signe",
               "snow_risk": "Risque de neige"
             },
             "data_description": {
               "weather_entity": "Toute marque. Sert à savoir s'il a neigé ou s'il va neiger.",
               "outdoor_temperature": "Une sonde quelconque : posez-la au nord, à l'ombre, à l'abri, loin d'un mur chauffé.",
               "snow_camera": "Elle ne doit filmer que votre propriété, ni la voie publique ni chez les voisins (règle rappelée par la CNIL). Tracez la zone des panneaux sur la carte. Analyse dans la maison, aucune image gardée.",
-              "snow_order": "Le premier signe qui répond l'emporte. Cochez-les tous, dans l'ordre voulu.",
-              "snow_risk": "Désactivé : région sans neige ou panneaux chauffés."
+              "snow_risk": "Désactivé : région sans neige ou panneaux chauffés.",
+              "snow_order_1": "Le premier signe qui répond l'emporte : classez-les du plus sûr au moins sûr. Un signe choisi deux fois garde son meilleur rang."
             }
           }
         }

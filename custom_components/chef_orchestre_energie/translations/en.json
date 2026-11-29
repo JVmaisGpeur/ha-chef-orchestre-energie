@@ -198,15 +198,19 @@
               "weather_entity": "Weather entity",
               "outdoor_temperature": "Outdoor temperature",
               "snow_camera": "Panel camera",
-              "snow_order": "Order of snow signs",
+              "snow_order_1": "1st sign checked",
+              "snow_order_2": "2nd sign",
+              "snow_order_3": "3rd sign",
+              "snow_order_4": "4th sign",
+              "snow_order_5": "5th sign",
               "snow_risk": "Snow risk"
             },
             "data_description": {
               "weather_entity": "Any brand. Tells whether it snowed or will snow.",
               "outdoor_temperature": "Any probe: north side, in the shade, sheltered, away from a heated wall.",
               "snow_camera": "It must only film your own property, never the street or the neighbours. Draw the panel zone on the card. Analysed at home, no image kept.",
-              "snow_order": "The first sign that answers wins. Tick them all, in the order you want.",
-              "snow_risk": "Off: region without snow or heated panels."
+              "snow_risk": "Off: region without snow or heated panels.",
+              "snow_order_1": "The first sign that answers wins: rank them from most to least reliable. A sign chosen twice keeps its best rank."
             }
           }
         }
