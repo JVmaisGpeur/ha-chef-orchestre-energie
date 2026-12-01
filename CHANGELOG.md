@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.5 – 01/12/2026
+
+- **« Je cuisine » (U2)** : un four ou des plaques ne servent pas tous les soirs, et la prévision habituelle ne peut pas deviner lesquels. Deux boutons sur la carte (ce soir, demain soir) et le service `plan_usage` annoncent l'usage ; la charge de nuit en tient compte. Quantité apprise sur les soirs chargés des 28 derniers jours (1,5 kWh tant que moins de 5 soirs chargés et 5 autres sont connus), modifiable, puissance facultative. Le soir annoncé compte le plus grand de l'annonce et de la marge, jamais la somme. Annoncé trop tard, le Chef ne charge pas au prix fort et le dit. Soir en heures creuses : rien n'est stocké. L'annonce expire à la fin du soir, survit à un redémarrage, et sa journée n'entre ni dans la confiance ni dans la marge automatique. Attributs `evening_need_kwh`, `evening_extra_kwh`, `evening_source`, `evening_power_capped`, `usage_plans`, `usage_learned_kwh` du plan de la nuit.
+- **Puissance des batteries (U4)** : la charge prévue respectait déjà la puissance du groupe, limite de circuit comprise ; le plancher de la nuit sur batterie la respecte aussi, et la part d'un usage annoncé que les batteries ne peuvent pas fournir n'est pas stockée. Le Chef n'écrit jamais la limite de circuit.
+- **Marge automatique** : l'usure de la batterie est comptée dans le coût d'un manque ; elle couvre un peu moins de jours.
+
 ## 1.4.4 – 01/12/2026
 
 - **Consommation du soir sous-estimée (correction)** : une heure où l'un des compteurs (réseau, solaire, batteries) n'a pas de relevé n'entre plus dans le profil. Avant, les soirs alimentés par la batterie mais antérieurs à l'installation de ses compteurs comptaient pour 0 kWh, et la médiane suivait : besoin des heures pleines presque nul, aucune recharge. Attribut `dropped_hours` de « Fiabilité de la prévision ».

@@ -22,6 +22,7 @@ from .const import (
     SERVICE_FULL_CHARGE,
     SERVICE_CAMERA_ZONES,
     SERVICE_DISMISS_SOLAR_NOTICE,
+    SERVICE_PLAN_USAGE,
     SERVICE_RECALCULATE,
     SERVICE_SNOW_ANSWER,
 )
@@ -48,6 +49,17 @@ SCHEMA_FULL_CHARGE = vol.Schema(
 # v1.4.2
 SCHEMA_SNOW_ANSWER = vol.Schema(
     {vol.Optional("config_entry_id"): cv.string, vol.Required("answer"): vol.In(["yes", "no"])}
+)
+# v1.4.5 (U2)
+SCHEMA_PLAN_USAGE = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Required("when"): vol.In(["today", "tomorrow"]),
+        vol.Optional("usage", default="cooking"): vol.In(["cooking"]),
+        vol.Optional("kwh"): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=20)),
+        vol.Optional("power_w"): vol.All(vol.Coerce(float), vol.Range(min=100, max=20000)),
+        vol.Optional("cancel", default=False): cv.boolean,
+    }
 )
 ZONE = vol.Schema(
     {
@@ -127,6 +139,14 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_SNOW_ANSWER, _snow_answer, SCHEMA_SNOW_ANSWER)
     hass.services.async_register(DOMAIN, SERVICE_CAMERA_ZONES, _camera_zones, SCHEMA_CAMERA_ZONES)
     hass.services.async_register(DOMAIN, SERVICE_DISMISS_SOLAR_NOTICE, _dismiss, SCHEMA_RECALCULATE)
+
+    async def _plan_usage(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_plan_usage(
+                call.data["when"], call.data.get("kwh"), call.data.get("power_w"), call.data["cancel"]
+            )
+
+    hass.services.async_register(DOMAIN, SERVICE_PLAN_USAGE, _plan_usage, SCHEMA_PLAN_USAGE)
     return True
 
 

@@ -391,6 +391,17 @@
         "yes": "Oui",
         "no": "Non"
       }
+    },
+    "usage_when": {
+      "options": {
+        "today": "Ce soir",
+        "tomorrow": "Demain soir"
+      }
+    },
+    "usage_kind": {
+      "options": {
+        "cooking": "Cuisine"
+      }
     }
   },
   "entity": {
@@ -767,6 +778,36 @@
         "config_entry_id": {
           "name": "Instance",
           "description": "Laissez vide pour toutes."
+        }
+      }
+    },
+    "plan_usage": {
+      "name": "Annoncer un usage du soir",
+      "description": "« Je cuisine » : ajoute un usage au besoin de ce soir ou de demain soir. Le Chef ne charge jamais au prix fort : annoncez avant la charge de nuit.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "when": {
+          "name": "Quand",
+          "description": "Ce soir ou demain soir."
+        },
+        "usage": {
+          "name": "Usage",
+          "description": "Cuisine."
+        },
+        "kwh": {
+          "name": "Énergie",
+          "description": "Laissez vide pour la quantité apprise (1,5 kWh au départ)."
+        },
+        "power_w": {
+          "name": "Puissance",
+          "description": "Facultatif : au-delà de la puissance des batteries, le réseau complète et cette part n'est pas stockée."
+        },
+        "cancel": {
+          "name": "Annuler",
+          "description": "Retire l'annonce de ce soir-là."
         }
       }
     }

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.4.4"
+VERSION = "1.4.5"
 PLATFORMS = ["binary_sensor", "button", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -210,5 +210,6 @@ SERVICE_FULL_CHARGE = "full_charge"
 SERVICE_SNOW_ANSWER = "snow_answer"
 SERVICE_CAMERA_ZONES = "set_camera_zones"
 SERVICE_DISMISS_SOLAR_NOTICE = "dismiss_solar_notice"
+SERVICE_PLAN_USAGE = "plan_usage"  # v1.4.5
 
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"

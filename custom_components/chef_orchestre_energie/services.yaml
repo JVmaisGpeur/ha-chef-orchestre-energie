@@ -82,3 +82,48 @@ dismiss_solar_notice:
       selector:
         config_entry:
           integration: chef_orchestre_energie
+
+plan_usage:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    when:
+      required: true
+      selector:
+        select:
+          translation_key: usage_when
+          options:
+            - "today"
+            - "tomorrow"
+    usage:
+      required: false
+      default: "cooking"
+      selector:
+        select:
+          translation_key: usage_kind
+          options:
+            - "cooking"
+    kwh:
+      required: false
+      selector:
+        number:
+          min: 0.1
+          max: 20
+          step: 0.1
+          unit_of_measurement: "kWh"
+    power_w:
+      required: false
+      selector:
+        number:
+          min: 100
+          max: 20000
+          step: 100
+          unit_of_measurement: "W"
+    cancel:
+      required: false
+      default: false
+      selector:
+        boolean:

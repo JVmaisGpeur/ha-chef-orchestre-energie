@@ -9,10 +9,10 @@
  *   show_settings: true    # réglages rapides
  *   show_days: true        # plan du jour et plan du lendemain (v1.4.0)
  */
-const CARD_VERSION = "1.4.4";
+const CARD_VERSION = "1.4.5";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "efficiency", "wear", "confidence", "margin", "shade", "level", "snow", "zones", "gain", "savings", "days", "chart", "modes", "settings"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "efficiency", "wear", "confidence", "margin", "shade", "level", "snow", "zones", "evening", "gain", "savings", "days", "chart", "modes", "settings"];
 
 const I18N = {
   fr: {
@@ -48,6 +48,8 @@ const I18N = {
     // v1.4.2 : confiance, marge automatique, ombres, neige
     conf: { learning: "Prévision en apprentissage ({n} jours comparés sur 14)", reliable: "Prévision fiable", medium: "Prévision moyenne", uncertain: "Prévision incertaine" },
     confErr: "erreur habituelle ±{e} kWh",
+    eveningLine: "Soir : {kwh} kWh prévus", eveningAnnounced: "cuisine annoncée", cookToday: "Je cuisine ce soir", cookTomorrow: "Je cuisine demain soir", cookCancel: "Annuler",
+    cookStates: { planned: "pris en compte", too_late: "trop tard pour charger en heures creuses", off_peak: "soir en heures creuses : rien à stocker" }, cookCapped: "au-delà de la puissance des batteries, le réseau complète",
     marginLine: "Marge {kwh} kWh · couvre {n} jours sur 100 ({why})", marginFixed: "Marge {kwh} kWh (fixe, en apprentissage)",
     whyStock: "le soleil ne remplira pas la batterie demain", whySolar: "le soleil remplira la batterie demain",
     shadeLine: "Ombres apprises : {spans}", shadeSpan: "−{loss} % de {a} h à {b} h",
@@ -69,6 +71,7 @@ const I18N = {
       wear: "Le coût d'usure par kWh rendu, lu dans la Rentabilité solaire ou saisi, ajouté au coût d'une recharge.",
       confidence: "Chaque soir, le Chef garde sa prévision de la journée suivante, puis la compare au réel. La note vient de l'erreur sur le besoin des heures pleines que 9 jours sur 10 n'ont pas dépassée, sur les 30 dernières journées de la même saison : fiable sous 15 % du besoin ou 0,5 kWh, incertaine au-delà de 35 % et 1,5 kWh.",
       margin: "Marge ajoutée au besoin des heures pleines : l'erreur que N jours sur 100 n'ont pas dépassée. N est calculé chaque soir : un kWh qui manque s'achète en heures pleines ; un kWh chargé en trop ne perd que le rendement, sauf si le soleil de demain remplit la batterie (il prend alors la place du solaire gratuit). Prudent : 10 points de plus ; économe : 10 de moins. Les 14 premiers jours, marge fixe.",
+      evening: "Un four ou des plaques ne servent pas tous les soirs : le Chef ne peut pas deviner lesquels. Annoncez-le avant la charge de nuit et il stockera de quoi cuisiner au prix des heures creuses. Annoncé après, il ne charge jamais au prix fort. La quantité est apprise sur vos soirs chargés (1,5 kWh au départ) ; changez-la si besoin. Au-delà de la puissance des batteries, le réseau complète. L'annonce expire à la fin du soir.",
       shade: "Les prévisions calculent une installation sans obstacle. Le Chef apprend, heure par heure et sur les jours ensoleillés, ce qu'un arbre, une cheminée ou le relief font perdre, et garde ce masque mois par mois pendant un an.",
       level: "Un écart stable avec la prévision, bien corrigé, est sans conséquence (le modèle météo du service peut être prudent en hiver). À vérifier une fois : puissance crête de chaque champ, inclinaison, orientation, taille de l'onduleur, amortissement du matin et du soir.",
       snow: "Signes de neige, dans l'ordre choisi (Configurer → Sources) : votre réponse, la caméra des panneaux, la production avec la température, le sol vu par la caméra, la météo. Pendant la neige : 0 toute la journée s'il gèle, sinon 0 jusqu'à midi puis la moitié. Panneaux dégagés : production au-dessus de 50 % de la prévision, caméra sans blanc, votre réponse « Non », ou une journée douce et ensoleillée.",
@@ -114,6 +117,8 @@ const I18N = {
     // v1.4.2: confidence, automatic margin, shade, snow
     conf: { learning: "Forecast learning ({n} of 14 days compared)", reliable: "Reliable forecast", medium: "Average forecast", uncertain: "Uncertain forecast" },
     confErr: "usual error ±{e} kWh",
+    eveningLine: "Evening: {kwh} kWh expected", eveningAnnounced: "cooking announced", cookToday: "I'm cooking this evening", cookTomorrow: "I'm cooking tomorrow evening", cookCancel: "Cancel",
+    cookStates: { planned: "taken into account", too_late: "too late to charge off-peak", off_peak: "off-peak evening: nothing to store" }, cookCapped: "above the batteries' power, the grid completes",
     marginLine: "Margin {kwh} kWh · covers {n} days out of 100 ({why})", marginFixed: "Margin {kwh} kWh (fixed, learning)",
     whyStock: "the sun will not fill the battery tomorrow", whySolar: "the sun will fill the battery tomorrow",
     shadeLine: "Learned shade: {spans}", shadeSpan: "−{loss} % from {a}:00 to {b}:00",
@@ -135,6 +140,7 @@ const I18N = {
       wear: "The wear cost per kWh delivered, read from Solar payback or entered, added to the cost of a charge.",
       confidence: "Every evening the conductor keeps its forecast for the next day, then compares it with reality. The rating comes from the peak-hour need error that 9 days out of 10 did not exceed, over the last 30 days of the same season: reliable below 15 % of the need or 0.5 kWh, uncertain above 35 % and 1.5 kWh.",
       margin: "Margin added to the peak-hour need: the error that N days out of 100 did not exceed. N is computed every evening: a missing kWh is bought at peak price; an extra charged kWh only loses the efficiency, unless tomorrow's sun fills the battery (it then takes the place of free solar). Cautious: 10 points more; economical: 10 less. The first 14 days, fixed margin.",
+      evening: "An oven or a hob is not used every evening, and the conductor cannot guess which ones. Announce it before the night charge and it will store enough to cook at the off-peak price. Announced later, it never charges at peak price. The amount is learned from your busy evenings (1.5 kWh at first); change it if needed. Above the batteries' power, the grid completes. The announcement expires at the end of the evening.",
       shade: "Forecasts compute an installation without obstacles. The conductor learns, hour by hour on sunny days, what a tree, a chimney or the terrain take away, and keeps this mask month by month for a year.",
       level: "A stable gap with the forecast, well corrected, has no consequence (the service's weather model can be cautious in winter). Worth checking once: peak power of each array, tilt, azimuth, inverter size, morning and evening damping.",
       snow: "Snow signs, in the chosen order (Configure → Sources): your answer, the panel camera, production with temperature, the ground seen by the camera, the weather. During snow: 0 all day if it freezes, otherwise 0 until noon then half. Panels clear: production above 50 % of the forecast, camera without white, your answer No, or a mild sunny day.",
@@ -382,6 +388,16 @@ class ChefOrchestreCard extends HTMLElement {
         ? c(t.marginLine, { kwh: this._nf(a.margin_kwh, 1), n: a.margin_coverage, why: a.margin_reason === "solar" ? t.whySolar : t.whyStock })
         : c(t.marginFixed, { kwh: this._nf(a.margin_kwh, 1) });
       out.push(`<div class="pl"><ha-icon icon="mdi:shield-half-full"></ha-icon><span>${esc(txt)}${ib("margin")}</span></div>${hp("margin")}`);
+    }
+    if (a.usage_plans) {
+      const up = a.usage_plans;
+      const head = a.evening_need_kwh != null ? c(t.eveningLine, { kwh: this._nf(a.evening_need_kwh, 1) }) + (a.evening_source === "announced" ? ` · ${t.eveningAnnounced}` : "") : "";
+      const one = (w, label) => up[w]
+        ? `<span class="cook">${esc(label)} · ${this._nf(up[w].kwh, 1)} kWh · ${esc(t.cookStates[up[w].state] || up[w].state)}${up[w].capped ? ` · ${esc(t.cookCapped)}` : ""}</span><button class="mini" data-cook="${w}" data-cancel="1">${esc(t.cookCancel)}</button>`
+        : `<button class="mini" data-cook="${w}">${esc(label)}</button>`;
+      out.push(`<div class="pl"><ha-icon icon="mdi:stove"></ha-icon><span>${esc(head)}${ib("evening")}</span></div>${hp("evening")}
+        <div class="sbtn">${one("today", t.cookToday)}${one("tomorrow", t.cookTomorrow)}
+          <input type="number" id="cookkwh" min="0.1" max="20" step="0.1" value="${this._cookKwh ?? a.usage_learned_kwh ?? 1.5}"/><span class="cook">kWh</span></div>`);
     }
     const sol = a.solar || {};
     if (Array.isArray(sol.shaded_hours) && sol.shaded_hours.length) {
@@ -758,6 +774,19 @@ class ChefOrchestreCard extends HTMLElement {
     root.getElementById("snowyes")?.addEventListener("click", () => this._call(DOMAIN, "snow_answer", { answer: "yes" }));
     root.getElementById("snowno")?.addEventListener("click", () => this._call(DOMAIN, "snow_answer", { answer: "no" }));
     root.getElementById("dismiss")?.addEventListener("click", () => this._call(DOMAIN, "dismiss_solar_notice", {}));
+    // v1.4.5 : « Je cuisine » ; la quantité n'est envoyée que si elle a été changée
+    root.getElementById("cookkwh")?.addEventListener("change", (ev) => {
+      const v = num(ev.target.value);
+      this._cookKwh = v === null ? null : Math.min(20, Math.max(0.1, v));
+      ev.target.value = this._cookKwh ?? pa.usage_learned_kwh ?? 1.5; // ce qui est affiché est ce qui est envoyé
+    });
+    root.querySelectorAll("[data-cook]").forEach((b) => b.addEventListener("click", () => {
+      const data = { when: b.dataset.cook };
+      if (b.dataset.cancel) data.cancel = true;
+      else if (this._cookKwh != null) data.kwh = this._cookKwh;
+      this._cookKwh = null;
+      this._call(DOMAIN, "plan_usage", data);
+    }));
     root.getElementById("zones")?.addEventListener("click", () => this._openZones(pa));
 
     const hit = root.getElementById("hit");
@@ -929,6 +958,8 @@ const STYLE = `
   .sbtn { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 4px; }
   .mini { font: inherit; font-size: .8em; border: 1px solid var(--divider-color, #ccc); background: none; color: inherit; border-radius: 14px; padding: 3px 10px; cursor: pointer; }
   .hidden { display: none; }
+  .cook { font-size: .8em; color: var(--c-muted); }
+  #cookkwh { width: 58px; font: inherit; font-size: .8em; border: 1px solid var(--divider-color, #ccc); border-radius: 8px; background: none; color: inherit; padding: 2px 6px; }
   .zed { position: absolute; inset: 0; background: var(--card-background-color, #fff); z-index: 5; overflow: auto; border-radius: inherit; }
   .zbox { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
   .zprivacy { display: flex; gap: 6px; align-items: center; font-size: .8em; color: var(--c-muted); }

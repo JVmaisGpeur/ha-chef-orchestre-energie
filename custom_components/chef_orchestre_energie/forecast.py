@@ -76,6 +76,7 @@ class DayRecord:
     solar_hours_real: list[float] | None = None
     need_real: float | None = None
     snow: bool = False
+    announced: bool = False  # v1.4.5 : « Je cuisine », hors de l'apprentissage
     closed: bool = False
 
     def dump(self) -> dict:
@@ -96,7 +97,7 @@ class DayRecord:
     def usable(self) -> bool:
         """Journée comparable : prévue, réelle, sans neige, avec des heures pleines (un week-end
         tout en heures creuses aurait une erreur de 0 qui ne prouve rien)."""
-        return self.closed and not self.snow and bool(self.hp_hours) and self.need_error is not None
+        return self.closed and not self.snow and not self.announced and bool(self.hp_hours) and self.need_error is not None
 
 
 def need_from_hours(consumption: list[float], solar: list[float], hp_hours: list[int]) -> float:
@@ -171,6 +172,7 @@ class Journal:
         consumption_hours: list[float] | None,
         solar_hours: list[float] | None,
         snow: bool = False,
+        announced: bool = False,
     ) -> DayRecord | None:
         """La nuit suivante : le réel. Une journée sans données complètes reste ouverte."""
         rec = self.days.get(day.isoformat())
@@ -186,6 +188,7 @@ class Journal:
             self.peak_kwh = max(self.peak_kwh, max(solar_hours, default=0.0))
         rec.need_real = round(need_from_hours(consumption_hours, sol, rec.hp_hours or []), 3)
         rec.snow = snow
+        rec.announced = announced
         rec.closed = True
         return rec
 
@@ -259,10 +262,13 @@ def coverage(
     resale_price: float,
     battery_fills: bool,
     profile: str,
+    wear: float = 0.0,
 ) -> tuple[float, str]:
-    """N = coût du manque ÷ (coût du manque + coût du surplus), décalé par le profil."""
+    """N = coût du manque ÷ (coût du manque + coût du surplus), décalé par le profil.
+
+    Rendre un kWh use la batterie : l'usure réduit ce que coûte vraiment un manque (v1.4.5)."""
     eff = max(0.5, min(1.0, efficiency))
-    shortage = max(0.0, peak_price - charge_price / eff)
+    shortage = max(0.0, peak_price - charge_price / eff - max(0.0, wear))
     if battery_fills:
         surplus = max(0.0, charge_price / eff - max(0.0, resale_price))
         reason = REASON_SOLAR

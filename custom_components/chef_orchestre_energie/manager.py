@@ -929,6 +929,7 @@ class Orchestrator(PrecisionMixin):
             st.loads_w = self._loads_w(st.start, now)
         # v1.4.2 : journal du soir (Q1) et marge automatique du jour visé (Q3)
         prudence = self._precision_plan_inputs(steps, battery, now, periods)
+        self._apply_usages(steps, battery, now, prudence)  # v1.4.5 (U2) : « Je cuisine »
         settings = Settings(
             efficiency=self.efficiency_used,
             wear_eur_kwh=self._wear(),

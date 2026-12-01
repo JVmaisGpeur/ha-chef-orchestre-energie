@@ -219,17 +219,23 @@ def cover_range(steps: list[Step], window_end: int) -> tuple[int, int]:
     return window_end, k
 
 
-def peak_need(steps: list[Step], start: int, s: Settings, e_range: float) -> float | None:
+def peak_need(
+    steps: list[Step], start: int, s: Settings, e_range: float, max_discharge_w: float | None = None
+) -> float | None:
     """P1 : énergie (côté batterie) qu'il faut au début des heures pleines qui commencent
     à `start` pour ne rien acheter avant les heures creuses suivantes, compte tenu du
-    soleil prévu qui recharge la batterie entre-temps. None si aucune heure pleine."""
+    soleil prévu qui recharge la batterie entre-temps. None si aucune heure pleine.
+    Ce que la puissance des batteries ne permet pas de fournir n'est pas gardé (v1.4.5, U4)."""
     if start >= len(steps) or steps[start].off_peak:
         return None
     eta = math.sqrt(min(max(s.efficiency, 0.3), 1.0))
     cumul = need = 0.0
+    step_h = (steps[1].start - steps[0].start).total_seconds() / 3600 if len(steps) > 1 else 0.25
     k = start
     while k < len(steps) and not steps[k].off_peak:
         net = steps[k].consumption_kwh - steps[k].solar_kwh
+        if max_discharge_w:
+            net = min(net, max_discharge_w / 1000 * step_h)
         cumul += net / eta if net > 0 else net * eta
         cumul = max(cumul, -e_range)  # la batterie ne stocke pas plus que sa capacité
         need = max(need, cumul)
@@ -237,7 +243,9 @@ def peak_need(steps: list[Step], start: int, s: Settings, e_range: float) -> flo
     return need
 
 
-def night_floors(steps: list[Step], s: Settings, e_range: float) -> list[float | None]:
+def night_floors(
+    steps: list[Step], s: Settings, e_range: float, max_discharge_w: float | None = None
+) -> list[float | None]:
     """P1 (v1.4.0) : plancher de la nuit sur batterie pour chaque pas en heures creuses.
 
     Énergie (kWh au-dessus du SOC min) à garder à ce pas : le besoin des prochaines
@@ -256,7 +264,7 @@ def night_floors(steps: list[Step], s: Settings, e_range: float) -> list[float |
         p = k + 1
         while p < len(steps) and steps[p].off_peak:
             p += 1
-        need = peak_need(steps, p, s, e_range)
+        need = peak_need(steps, p, s, e_range, max_discharge_w)
         if need is None:  # heures pleines au-delà des prévisions : la réserve seule
             keep = s.night_reserve_kwh
         else:
@@ -443,8 +451,8 @@ def compute_plan(
     # P1 : nuit sur batterie, seulement sans charge réseau prévue et sans consigne imposée
     floors = None
     if s.night_on_battery and override is None and plan.state != PLAN_CHARGE:
-        floors = night_floors(steps, s, e_range)
-        plan.next_peak_need_kwh = peak_need(steps, cs, s, e_range)
+        floors = night_floors(steps, s, e_range, b.max_discharge_w)
+        plan.next_peak_need_kwh = peak_need(steps, cs, s, e_range, b.max_discharge_w)
         if floors[ws] is not None:
             plan.night_floor_soc = round(b.soc_min + floors[ws] / b.capacity_kwh * 100, 1)
     plan.steps = _build_steps(plan, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, floors)

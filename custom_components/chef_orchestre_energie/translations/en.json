@@ -391,6 +391,17 @@
         "yes": "Yes",
         "no": "No"
       }
+    },
+    "usage_when": {
+      "options": {
+        "today": "This evening",
+        "tomorrow": "Tomorrow evening"
+      }
+    },
+    "usage_kind": {
+      "options": {
+        "cooking": "Cooking"
+      }
     }
   },
   "entity": {
@@ -767,6 +778,36 @@
         "config_entry_id": {
           "name": "Instance",
           "description": "Leave empty for all."
+        }
+      }
+    },
+    "plan_usage": {
+      "name": "Announce an evening usage",
+      "description": "\"I'm cooking\": adds a usage to this evening's or tomorrow evening's need. The conductor never charges at peak price: announce it before the night charge.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "when": {
+          "name": "When",
+          "description": "This evening or tomorrow evening."
+        },
+        "usage": {
+          "name": "Usage",
+          "description": "Cooking."
+        },
+        "kwh": {
+          "name": "Energy",
+          "description": "Leave empty for the learned amount (1.5 kWh at first)."
+        },
+        "power_w": {
+          "name": "Power",
+          "description": "Optional: above the batteries' power, the grid completes and that share is not stored."
+        },
+        "cancel": {
+          "name": "Cancel",
+          "description": "Removes the announcement for that evening."
         }
       }
     }

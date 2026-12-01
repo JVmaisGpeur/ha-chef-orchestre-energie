@@ -248,6 +248,13 @@ async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
     assert orch.snow.answer == "yes" and orch.snow.state == "confirmed"
     assert [z.dump() for z in orch.camera_zones] == [{"x": 10.0, "y": 20.0, "w": 30.0, "h": 25.0, "kind": "panels"}]
 
+    # v1.4.5 : « Je cuisine », annoncé puis annulé
+    await hass.services.async_call(DOMAIN, "plan_usage", {"when": "tomorrow", "kwh": 2}, blocking=True)
+    assert [a.kwh for a in orch.usages.plans.values()] == [2.0]
+    assert orch.usage_attributes()["usage_learned_kwh"] == 1.5
+    await hass.services.async_call(DOMAIN, "plan_usage", {"when": "tomorrow", "cancel": True}, blocking=True)
+    assert not orch.usages.plans
+
     ents = _entites(hass, entry)
     conf = next(e for u, e in ents.items() if u.endswith("_forecast_confidence"))
     assert hass.states.get(conf) is not None

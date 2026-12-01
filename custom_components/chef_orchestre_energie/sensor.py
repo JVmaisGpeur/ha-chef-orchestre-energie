@@ -245,6 +245,7 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "tomorrow_overflow_kwh": plan.next_peak_overflow_kwh,
                 # v1.4.2 : marge automatique (Q3), confiance (Q2), neige (Q5)
                 **self.orch.precision_attributes(),
+                **self.orch.usage_attributes(),  # v1.4.5 (U2)
                 "confidence": self.orch.confidence_attributes(),
                 "solar": self.orch.solar_attributes(),
                 # v1.4.0 (ex-1.3.7, A3) : plan du jour et du lendemain

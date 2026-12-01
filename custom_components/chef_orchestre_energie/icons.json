@@ -108,6 +108,9 @@
     },
     "dismiss_solar_notice": {
       "service": "mdi:eye-off-outline"
+    },
+    "plan_usage": {
+      "service": "mdi:stove"
     }
   }
 }
