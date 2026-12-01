@@ -409,6 +409,16 @@ class PrecisionMixin:
             when = get_astral_event_date(self.hass, "sunrise", dt_util.as_local(now).date() + timedelta(days=1))
         return dt_util.as_local(when) if when else None
 
+    def _next_sunrise(self, now: datetime) -> datetime | None:
+        """Prochain lever (le soir, celui de demain) : c'est lui que regarde la météo prévue."""
+        from homeassistant.helpers.sun import get_astral_event_date
+
+        day = dt_util.as_local(now).date()
+        when = get_astral_event_date(self.hass, "sunrise", day)
+        if when is not None and when < now:
+            when = get_astral_event_date(self.hass, "sunrise", day + timedelta(days=1))
+        return dt_util.as_local(when) if when else None
+
     async def _async_camera(self, now: datetime, temperature: float | None, sunrise: datetime | None) -> None:
         cam = self.cfg.get(CONF_SNOW_CAMERA)
         if not cam or not self.camera_zones:
@@ -508,7 +518,7 @@ class PrecisionMixin:
             production_recovered=self._production[1],
             weather_configured=bool(self.cfg.get(CONF_WEATHER_ENTITY)),
             snowed_recently=self.snow.snowed_recently(now),
-            snow_forecast=self._snow_forecast(now, sunrise),
+            snow_forecast=self._snow_forecast(now, self._next_sunrise(now)),
         )
         before = (self.snow.state, self.snow.morning_only)
         order = [s for s in (self.cfg.get(CONF_SNOW_ORDER) or DEFAULT_ORDER)]

@@ -115,6 +115,7 @@ from .consumption import (
     ac_efficiency,
     cycle_efficiency,
     hourly_changes,
+    house_balance,
     measured_efficiency,
     within_efficiency_bounds,
 )
@@ -216,6 +217,7 @@ class Orchestrator(PrecisionMixin):
         self.efficiency_basis = "none"
         self.cycle_info: dict[str, Any] | None = None  # F2 (v1.4.1)
         self.solar_factor = 1.0
+        self.dropped_hours = 0  # v1.4.4 : heures sans tous les compteurs, écartées du profil
         self.solar_history: dict[str, float] = {}
         # Suivi
         self.monthly_savings = 0.0
@@ -1122,19 +1124,8 @@ class Orchestrator(PrecisionMixin):
             for ts, v in series(house).items():
                 hourly[ts] += v
         elif flows["import"]:
-            for sid in flows["import"]:
-                for ts, v in series(sid).items():
-                    hourly[ts] += v
-            for sign, sids in (
-                (-1, flows["export"]),
-                (1, flows["solar"]),
-                (-1, flows["charge"]),
-                (1, flows["discharge"]),
-            ):
-                for sid in sids:
-                    for ts, v in series(sid).items():
-                        if ts in hourly:
-                            hourly[ts] += sign * v
+            balance, self.dropped_hours = house_balance(changes, flows)
+            hourly.update(balance)
         for sid in load_energy:
             for ts, v in series(sid).items():
                 if ts in hourly:

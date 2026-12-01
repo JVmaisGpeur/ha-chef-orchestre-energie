@@ -312,7 +312,10 @@ class ChefSensor(ChefEntity, SensorEntity):
         if key == "forecast_solar":
             return self.orch.solar_attributes()
         if key == "forecast_reliability":
-            return {"days_of_data": self.orch.profile.days_of_data}
+            return {
+                "days_of_data": self.orch.profile.days_of_data,
+                "dropped_hours": self.orch.dropped_hours,
+            }
         if key == "forecast_confidence":
             return self.orch.confidence_attributes()
         return None

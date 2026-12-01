@@ -165,6 +165,7 @@ class SnowTracker:
     since: str | None = None  # jour du premier signe
     answer: str | None = None
     answer_until: str | None = None  # ISO
+    answer_at: str | None = None  # ISO, moment de la réponse
     last_snow_weather: str | None = None  # ISO, dernière fois que la météo a dit « neige »
     notified: str | None = None  # jour de la dernière notification
     morning_only: bool = False  # zone sol seule : prudence le matin
@@ -189,8 +190,15 @@ class SnowTracker:
     def set_answer(self, answer: str, now: datetime) -> None:
         """Votre réponse vaut jusqu'à la fonte, au plus jusqu'à la fin du lendemain."""
         self.answer = answer
+        self.answer_at = now.isoformat()
         end = datetime.combine(now.date() + timedelta(days=2), datetime.min.time(), now.tzinfo)
         self.answer_until = end.isoformat()
+
+    def _answered_recently(self, now: datetime) -> bool:
+        try:
+            return bool(self.answer_at) and now - datetime.fromisoformat(self.answer_at) < timedelta(hours=1)
+        except ValueError:
+            return False
 
     def valid_answer(self, now: datetime) -> str | None:
         if not self.answer or not self.answer_until:
@@ -218,6 +226,10 @@ class SnowTracker:
         was_active = self.active
         order = [s for s in order if s in SOURCES] or DEFAULT_ORDER
         verdict, source = None, None
+        if was_active and i.production_recovered and not self._answered_recently(i.now):
+            # v1.4.4 : panneaux dégagés, quel que soit le signe qui avait parlé (une réponse
+            # « Oui » ou une image du matin ne retient plus la neige)
+            verdict, source, order = "no", SRC_PRODUCTION, []
         for s in order:
             v = signal(s, i)
             if v is not None:
@@ -232,8 +244,12 @@ class SnowTracker:
             if not was_active:
                 self.since = today
                 first = self.notified != today
-            if today not in self.snow_days:
-                self.snow_days = (self.snow_days + [today])[-60:]
+            # Neige seulement annoncée l'après-midi : c'est demain qui est concerné
+            day = today
+            if self.state == STATE_FORECAST and source == SRC_WEATHER and i.now.hour >= 12:
+                day = (i.now.date() + timedelta(days=1)).isoformat()
+            if day not in self.snow_days:
+                self.snow_days = (self.snow_days + [day])[-60:]
         elif verdict == "no":
             if was_active:
                 self.state = STATE_MELTING

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 
 JOURNAL_DAYS = 400
+JOURNAL_VERSION = 2  # v1.4.4 : consommations et heures corrigées
 COMPARABLE_DAYS = 30
 LEARNING_DAYS = 14  # en deçà : note « apprentissage », marge fixe
 
@@ -78,7 +79,7 @@ class DayRecord:
     closed: bool = False
 
     def dump(self) -> dict:
-        return {k: v for k, v in self.__dict__.items() if v not in (None, False, "")}
+        return {k: v for k, v in self.__dict__.items() if not (v is None or v is False or v == "")}  # 0 est une valeur
 
     @classmethod
     def load(cls, data: dict) -> DayRecord:
@@ -93,8 +94,9 @@ class DayRecord:
 
     @property
     def usable(self) -> bool:
-        """Journée comparable : prévue, réelle, sans neige."""
-        return self.closed and not self.snow and self.need_error is not None
+        """Journée comparable : prévue, réelle, sans neige, avec des heures pleines (un week-end
+        tout en heures creuses aurait une erreur de 0 qui ne prouve rien)."""
+        return self.closed and not self.snow and bool(self.hp_hours) and self.need_error is not None
 
 
 def need_from_hours(consumption: list[float], solar: list[float], hp_hours: list[int]) -> float:
@@ -112,9 +114,17 @@ class Journal:
         self.levels: dict[str, float] = dict(data.get("levels") or {})  # jour → niveau du solaire
         self.notice_dismissed: float | None = data.get("notice_dismissed")
         self.peak_kwh: float = float(data.get("peak_kwh") or 0.0)
+        if data and int(data.get("version") or 1) < JOURNAL_VERSION:
+            # v1.4.4 : prévisions de consommation fausses et heures réelles décalées ; les
+            # totaux solaires de la journée, justes, sont gardés pour le niveau
+            for rec in self.days.values():
+                rec.consumption_prev = rec.need_prev = rec.need_real = None
+                rec.solar_hours_real = None
+            self.masks = {}
 
     def dump(self) -> dict:
         return {
+            "version": JOURNAL_VERSION,
             "days": {k: v.dump() for k, v in sorted(self.days.items())},
             "masks": self.masks,
             "levels": dict(sorted(self.levels.items())[-60:]),

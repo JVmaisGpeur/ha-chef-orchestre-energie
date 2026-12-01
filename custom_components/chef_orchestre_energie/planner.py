@@ -13,7 +13,7 @@ Vocabulaire :
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import math
 
@@ -452,7 +452,11 @@ def compute_plan(
         active = any(sp.mode == MODE_SMART and sp.floor_soc is not None for sp in plan.steps)
         plan.night_on_battery = "active" if active else "kept"
         plan.next_peak_overflow_kwh = round(sum(sp.overflow_kwh for sp in plan.steps[cs:ce]), 2)
-    plan.forecast_gain_eur = _forecast_gain(plan, price_hc, s)
+    # v1.4.4 : le gain est celui de la RECHARGE, comparé au même plan sans elle
+    if plan.state == PLAN_CHARGE:
+        without = replace(plan, state=PLAN_IDLE, target_soc=None, charge_start=None)
+        base = _build_steps(without, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, None)
+        plan.forecast_gain_eur = _forecast_gain(plan, base, price_hc, s, b)
     return plan
 
 
@@ -580,15 +584,24 @@ def _modes_without_window(steps, b, s, step_h) -> list[StepPlan]:
     return out
 
 
-def _forecast_gain(plan: Plan, price_hc: float, s: Settings) -> float:
-    """Gain estimé jusqu'à la fin de la période couverte : énergie rendue par la
-    batterie, valorisée au prix du moment, moins le coût de la charge réseau."""
+def _forecast_gain(plan: Plan, without: list[StepPlan], price_hc: float, s: Settings, b: Battery) -> float:
+    """Gain estimé de la recharge, jusqu'à la fin de la période couverte : l'énergie que la
+    batterie rend EN PLUS grâce à elle, au prix du moment, moins son coût réseau et l'usure.
+    Ce qui reste en batterie à la fin (marge) évite une recharge plus tard : compté à ce prix."""
     gain = sum(
-        sp.discharge_kwh * (sp.price - s.wear_eur_kwh)
-        for sp in plan.steps
+        (sp.discharge_kwh - base.discharge_kwh) * (sp.price - s.wear_eur_kwh)
+        for sp, base in zip(plan.steps, without)
         if sp.price is not None and (plan.cover_end is None or sp.start < plan.cover_end)
     )
-    gain -= plan.grid_energy_kwh * price_hc
+    gain -= sum(sp.charge_kwh for sp in plan.steps) * price_hc
+    covered = [
+        (sp.soc, base.soc)
+        for sp, base in zip(plan.steps, without)
+        if plan.cover_end is None or sp.start < plan.cover_end
+    ]
+    if covered:
+        left = (covered[-1][0] - covered[-1][1]) / 100 * b.capacity_kwh
+        gain += left * price_hc / math.sqrt(min(max(s.efficiency, 0.3), 1.0))
     return round(gain, 2)
 
 

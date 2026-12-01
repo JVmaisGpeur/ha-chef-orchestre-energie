@@ -181,3 +181,36 @@ def test_information_niveau_durable_et_alerte():
         n = F.level_notice(j, d0 + timedelta(days=k), 2.0)
     assert n.show  # +36 % : elle revient
     assert n.alert  # bloqué à la borne 2,0 pendant 7 jours
+
+
+def test_week_end_sans_heures_pleines_exclu():
+    """v1.4.4 : une erreur de 0 un jour tout en heures creuses ne rassure pas à tort."""
+    j = F.Journal()
+    d = date(2026, 11, 28)
+    j.record_forecast(d, day_type="saturday", consumption=10, solar=1, solar_raw=1,
+                      solar_hours_raw=[0.0] * 24, need=0, hp_hours=[])
+    assert not j.close_day(d, consumption_hours=[0.4] * 24, solar_hours=None).usable
+
+
+def test_journal_1_4_2_nettoye():
+    """v1.4.4 : besoins faux et heures décalées effacés, totaux solaires gardés, une seule fois."""
+    j = F.Journal()
+    d0 = date(2026, 11, 30)
+    _day(j, d0, 0.1, 2.4)
+    old = j.dump()
+    old.pop("version")
+    old["masks"] = {"11": [0.5] * 24}
+    k = F.Journal(old)
+    rec = k.days[d0.isoformat()]
+    assert not rec.usable and rec.solar_hours_real is None and k.masks == {}
+    assert rec.solar_raw is not None and rec.solar_real is not None
+    assert F.Journal(j.dump()).days[d0.isoformat()].usable  # journal neuf : intact
+
+
+def test_valeur_zero_gardee_au_redemarrage():
+    """v1.4.4 : un besoin de 0 kWh est une mesure, pas une absence."""
+    j = F.Journal()
+    d = date(2026, 6, 1)
+    _day(j, d, 0.0, 0.0)
+    rec = F.Journal(j.dump()).days[d.isoformat()]
+    assert rec.need_prev == 0 and rec.need_real == 0 and rec.usable

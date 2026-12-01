@@ -65,9 +65,9 @@ def test_valeurs_aberrantes_ignorees():
 def test_releves_cumules():
     pts = [(datetime(2026, 1, 1, h, tzinfo=TZ), v) for h, v in enumerate([100, 100.5, 101.5, 0.2, 0.7])]
     assert C.hourly_changes(pts) == [
-        (pts[0][0], 0.5),
-        (pts[1][0], 1.0),
-        (pts[3][0], 0.5),
+        (pts[1][0], 0.5),
+        (pts[2][0], 1.0),
+        (pts[4][0], 0.5),
     ]
 
 
@@ -103,3 +103,29 @@ def test_tableau_energie():
     plat = {"energy_sources": [{"type": "grid", "stat_energy_from": "sensor.i", "stat_energy_to": "sensor.e"}]}
     assert C.energy_dashboard_stats(plat)["import"] == ["sensor.i"]
     assert C.energy_dashboard_stats(None)["solar"] == []
+
+
+def test_heure_de_fin_comme_home_assistant():
+    """v1.4.4 : le total rangé sous 4 h est celui de 5 h ; l'énergie est celle de 4 h à 5 h."""
+    pts = [(datetime(2026, 1, 1, h, tzinfo=TZ), v) for h, v in ((3, 10.0), (4, 11.6), (5, 11.7))]
+    assert dict(C.hourly_changes(pts)) == {pts[1][0]: 1.6, pts[2][0]: 0.1}
+
+
+def test_compteur_de_batterie_recent():
+    """v1.4.4 : avant l'installation du compteur de décharge, un soir sur batterie n'est pas « 0 kWh »."""
+    t = [datetime(2026, 11, 1, 20, tzinfo=TZ) + timedelta(days=d) for d in range(28)]
+    changes = {
+        "reseau": {x: 0.01 for x in t},
+        "decharge": {x: 0.5 for x in t[21:]},
+        "charge": {x: 0.0 for x in t[21:]},
+    }
+    flows = {"import": ["reseau"], "export": [], "solar": [], "charge": ["charge"], "discharge": ["decharge"]}
+    hours, dropped = C.house_balance(changes, flows)
+    assert dropped == 21 and sorted(hours) == t[21:]
+    assert all(abs(v - 0.51) < 1e-9 for v in hours.values())
+
+
+def test_compteur_sans_aucun_releve_ignore():
+    t = datetime(2026, 11, 1, 20, tzinfo=TZ)
+    flows = {"import": ["reseau"], "export": [], "solar": ["absent"], "charge": [], "discharge": []}
+    assert C.house_balance({"reseau": {t: 0.4}}, flows) == ({t: 0.4}, 0)

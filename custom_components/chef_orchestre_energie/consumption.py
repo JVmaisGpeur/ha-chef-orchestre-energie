@@ -134,6 +134,9 @@ class ConsumptionProfile:
 def hourly_changes(points: list[tuple[datetime, float]]) -> list[tuple[datetime, float]]:
     """Transforme des relevés cumulés (début d'heure, total kWh) en consommations horaires.
 
+    Home Assistant range sous « 4 h » le total atteint à la FIN de l'heure de 4 h : l'écart
+    avec le relevé précédent est l'énergie de 4 h à 5 h (v1.4.4 ; avant, elle était comptée
+    à 3 h et tout le profil avait une heure d'avance).
     Une remise à zéro du compteur (total qui baisse) est ignorée.
     """
     out = []
@@ -142,9 +145,35 @@ def hourly_changes(points: list[tuple[datetime, float]]) -> list[tuple[datetime,
         if prev is not None and total is not None and prev[1] is not None:
             diff = total - prev[1]
             if diff >= 0:
-                out.append((prev[0], round(diff, 6)))
+                out.append((ts, round(diff, 6)))
         prev = (ts, total)
     return out
+
+
+def house_balance(
+    changes: dict[str, dict[datetime, float]], flows: dict[str, list[str]]
+) -> tuple[dict[datetime, float], int]:
+    """Consommation de la maison par heure, et nombre d'heures écartées (v1.4.4).
+
+    Réseau + solaire + décharge − charge − injection. Une heure où l'un de ces compteurs
+    n'a pas de relevé est écartée : un compteur de batterie installé il y a une semaine ne
+    doit pas faire croire que la maison ne consommait rien les soirs d'avant. Un compteur
+    sans aucun relevé sur la période est ignoré.
+    """
+    known = {k: [s for s in sids if changes.get(s)] for k, sids in flows.items()}
+    required = [s for sids in known.values() for s in sids]
+    out: dict[datetime, float] = {}
+    dropped = 0
+    for ts in sorted({t for s in known.get("import", []) for t in changes[s]}):
+        if any(ts not in changes[s] for s in required):
+            dropped += 1
+            continue
+        out[ts] = sum(
+            sign * changes[s][ts]
+            for key, sign in (("import", 1), ("export", -1), ("solar", 1), ("charge", -1), ("discharge", 1))
+            for s in known.get(key, [])
+        )
+    return out, dropped
 
 
 def correction_factor(pairs: list[tuple[float, float]]) -> float:

@@ -116,3 +116,20 @@ def test_jour_de_neige_memorise():
     t.evaluate(S.SnowInputs(NOW, temperature=0.0, snow_forecast=True), S.DEFAULT_ORDER)
     assert t.is_snow_day(date(2026, 12, 10))
     assert S.SnowTracker.load(t.dump()).is_snow_day(date(2026, 12, 10))
+
+
+def test_production_revenue_l_emporte_sur_une_reponse_ancienne():
+    t = S.SnowTracker()
+    t.set_answer("yes", NOW)
+    i = S.SnowInputs(NOW, temperature=0.0, answer="yes", production_recovered=True)
+    assert t.evaluate(i, S.DEFAULT_ORDER)[0] == S.STATE_CONFIRMED
+    later = NOW + timedelta(hours=3)
+    i = S.SnowInputs(later, temperature=0.0, answer="yes", camera_white=0.9, production_recovered=True)
+    assert t.evaluate(i, S.DEFAULT_ORDER)[0] == S.STATE_MELTING
+    assert t.valid_answer(later) is None
+
+
+def test_neige_annoncee_l_apres_midi_concerne_demain():
+    t = S.SnowTracker()
+    t.evaluate(S.SnowInputs(NOW.replace(hour=18), temperature=0.0, snow_forecast=True), S.DEFAULT_ORDER)
+    assert not t.is_snow_day(date(2026, 12, 10)) and t.is_snow_day(date(2026, 12, 11))

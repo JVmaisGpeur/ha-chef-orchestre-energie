@@ -395,3 +395,13 @@ def test_p1_batterie_a_l_arret_pendant_une_charge_planifiee():
     heating = [sp for sp, st in zip(plan.steps, build(loads_w=ballon)) if st.loads_w > 0]
     assert heating and all(sp.mode != P.MODE_SMART and sp.discharge_kwh == 0 for sp in heating)
     assert plan.next_peak_overflow_kwh is not None
+
+
+def test_gain_de_la_recharge_seule():
+    """v1.4.4 : le gain ne valorise ni le stock déjà là ni le soleil, seulement la recharge."""
+    plan = P.compute_plan(build(hp=0.40, hc=0.15), bat(soc=20), P.Settings())
+    assert plan.state == P.PLAN_CHARGE
+    best = plan.grid_energy_kwh * (0.40 * 0.85 - 0.15)  # tout rendu en heures pleines
+    assert 0 < plan.forecast_gain_eur <= best + 0.05
+    idle = P.compute_plan(build(hp=0.16, hc=0.15), bat(soc=80), P.Settings())
+    assert idle.state != P.PLAN_CHARGE and idle.forecast_gain_eur == 0
