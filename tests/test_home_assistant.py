@@ -182,6 +182,7 @@ async def test_options_menu(hass: HomeAssistant) -> None:
     # Enregistrement des réglages avancés (valeurs par défaut) : l'entrée se recharge
     r = await opts.async_init(entry.entry_id)
     r = await opts.async_configure(r["flow_id"], {"next_step_id": "advanced"})
+    assert r["data_schema"]({})["charge_timing"] == "spread"  # v1.4.6 (C8)
     r = await opts.async_configure(r["flow_id"], {})
     assert r["type"] is FlowResultType.CREATE_ENTRY, r
     await hass.async_block_till_done()

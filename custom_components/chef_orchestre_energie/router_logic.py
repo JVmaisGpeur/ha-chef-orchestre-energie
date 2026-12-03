@@ -19,6 +19,16 @@ RELOCK_RATIO = 0.80  # …reverrouillage sous 80 %
 FULL_OPEN_RATIO = 0.95  # routeur « à pleine ouverture »
 DISCHARGE_W = 50  # en dessous, la batterie est considérée au repos
 ROUTED_W = 50
+# v1.4.6 (C1) : hygiène du ballon
+HYGIENE_MIN_C = 55.0  # minimum quotidien
+HYGIENE_HOLD_MIN = 10  # tenu au moins 10 minutes
+HYGIENE_WINDOW_H = 24
+HYGIENE_SILENT_MIN = 30  # sonde muette depuis 30 min : hygiène inconnue, donc « à faire »
+# v1.4.6 (C7) : soleil au-delà du plan
+SPARE_MARGIN = 0.05  # marge des batteries : 5 % de leur besoin
+SPARE_ON_KWH = 0.3  # ouverture au-dessus de 0,3 kWh d'avance…
+SPARE_OFF_KWH = 0.0  # … fermeture dès que l'avance disparaît
+SOLAR_STEP_MIN_KWH = 0.02
 
 # Raisons affichées (carte, attributs)
 R_LOCKED = "locked"  # verrouillé : batteries d'abord
@@ -29,6 +39,8 @@ R_BOOST = "boost"  # plage ON : chauffe sur le réseau
 R_HOT = "hot"  # ballon chaud
 R_SHIFTED = "shifted"  # plage ON du routeur bloquée : la chauffe est déplacée
 R_SHIFT_HEAT = "shift_heat"  # chauffe déplacée en cours (marche forcée du Chef)
+R_SPARE = "spare"  # v1.4.6 (C7) : soleil au-delà du plan des batteries
+R_HYGIENE = "hygiene"  # v1.4.6 (C1) : plage ON gardée pour l'hygiène du ballon
 
 
 @dataclass
@@ -49,6 +61,8 @@ class RouterInputs:
     ballon_sun_ok: bool  # le soleil de demain suffit à chauffer le ballon
     force_heat: bool = False  # fenêtre de chauffe déplacée en cours, ballon à chauffer
     slot_shifted: bool = False  # la plage ON du routeur est remplacée par une fenêtre du Chef
+    hygiene_due: bool = False  # v1.4.6 (C1) : minimum d'hygiène pas atteint depuis 24 h, ou inconnu
+    spare_kwh: float | None = None  # v1.4.6 (C7) : avance des batteries sur le plan (None : pas de soleil)
 
 
 @dataclass
@@ -84,9 +98,12 @@ class RouterLogic:
             self.unlock_since = None
             if i.slot_shifted:
                 return RouterDecision(True, R_SHIFTED)
-            if i.target_reached or i.ballon_sun_ok:
+            if i.target_reached:
                 return RouterDecision(True, R_ON_BLOCKED)
-            return RouterDecision(False, R_BOOST, no_discharge=True)
+            if i.ballon_sun_ok and not i.hygiene_due:
+                return RouterDecision(True, R_ON_BLOCKED)
+            # C1 : jamais bloquée tant que l'hygiène n'est pas faite ; les batteries ne paient pas
+            return RouterDecision(False, R_HYGIENE if i.ballon_sun_ok else R_BOOST, no_discharge=True)
 
         # Surveillance : les batteries ne doivent pas chauffer le ballon
         summer = i.soc is not None and i.soc >= i.summer_soc and i.batteries_sun_ok
@@ -112,9 +129,11 @@ class RouterLogic:
             full_open = bool(i.load_w) and routed >= FULL_OPEN_RATIO * float(i.load_w)
             return RouterDecision(False, R_ROUTING, charge_ceiling_w=None if full_open else 0.0)
 
-        # Batteries toujours d'abord
+        # Batteries toujours d'abord ; au-delà du besoin du plan, le soleil peut aller au ballon (C7)
+        spare_open = i.spare_kwh is not None and i.spare_kwh > SPARE_ON_KWH and i.grid_export
+        spare_keep = i.spare_kwh is not None and i.spare_kwh > SPARE_OFF_KWH
         if self.locked:
-            can_unlock = i.all_full or (bat >= UNLOCK_RATIO * i.max_charge_w and i.grid_export)
+            can_unlock = i.all_full or (bat >= UNLOCK_RATIO * i.max_charge_w and i.grid_export) or spare_open
             if can_unlock:
                 self.unlock_since = self.unlock_since or i.now
                 if i.now - self.unlock_since >= SUSTAIN:
@@ -122,14 +141,74 @@ class RouterLogic:
             else:
                 self.unlock_since = None
         else:
-            relock = bat < -DISCHARGE_W or (bat < RELOCK_RATIO * i.max_charge_w and not i.all_full)
+            relock = bat < -DISCHARGE_W or (
+                bat < RELOCK_RATIO * i.max_charge_w and not i.all_full and not spare_keep
+            )
             if relock:
                 self.locked = True
         if self.locked:
             return RouterDecision(True, R_LOCKED)
         if self.shed:
             return RouterDecision(True, R_SHED)
-        return RouterDecision(False, R_HOT if i.target_reached else R_ROUTING)
+        if i.target_reached:
+            return RouterDecision(False, R_HOT)
+        return RouterDecision(False, R_SPARE if spare_keep and not i.all_full else R_ROUTING)
+
+
+def hygiene_due(
+    temps: list[tuple[datetime, float]], now: datetime, min_c: float = HYGIENE_MIN_C,
+    hold_min: int = HYGIENE_HOLD_MIN, step: timedelta = timedelta(minutes=5),
+) -> bool:
+    """C1 : vrai si la sonde n'a pas tenu `min_c` pendant `hold_min` minutes dans les 24 h,
+    ou si elle ne répond plus (hygiène inconnue : on ne bloque pas la chauffe).
+
+    `temps` : moyennes par tranche (début, °C), de 5 minutes par défaut."""
+    recent = sorted((t, v) for t, v in temps if v is not None and now - t <= timedelta(hours=HYGIENE_WINDOW_H))
+    if not recent or now - (recent[-1][0] + step) > timedelta(minutes=HYGIENE_SILENT_MIN):
+        return True
+    need = max(1, -(-hold_min * 60 // int(step.total_seconds())))
+    run, prev = 0, None
+    for t, v in recent:
+        contiguous = prev is not None and t - prev <= step
+        run = (run + 1 if contiguous else 1) if v >= min_c else 0
+        if run >= need:
+            return False
+        prev = t
+    return True
+
+
+def solar_spare(steps, now: datetime, capacity_kwh: float, soc_min: float, eta: float,
+                margin: float = SPARE_MARGIN) -> float | None:
+    """C7 : avance des batteries sur le plan du jour et du lendemain (kWh), None sans soleil.
+
+    Énergie prévue en batterie à la fin du soleil (plan sans routeur), moins ce que la
+    batterie doit fournir ensuite jusqu'à la fin des prochaines heures pleines (soirée, nuit,
+    lendemain, soleil du lendemain compté), majoré de la marge."""
+    i0 = next((k for k, sp in enumerate(steps) if sp.start <= now < sp.start + _len(steps)), None)
+    if i0 is None or steps[i0].solar_kwh <= SOLAR_STEP_MIN_KWH:
+        return None
+    j = i0
+    while j + 1 < len(steps) and steps[j + 1].solar_kwh > SOLAR_STEP_MIN_KWH:
+        j += 1
+    e_sun = max(0.0, (steps[j].soc - soc_min) / 100 * capacity_kwh)
+    cumul = need = 0.0
+    seen_off = seen_peak_after = False
+    for sp in steps[j + 1 :]:
+        if sp.off_peak:
+            seen_off = True
+            if seen_peak_after:
+                break  # fin des heures pleines du lendemain
+        elif seen_off:
+            seen_peak_after = True
+        net = sp.consumption_kwh - sp.solar_kwh
+        cumul += net / eta if net > 0 else net * eta
+        cumul = max(cumul, -capacity_kwh)
+        need = max(need, cumul)
+    return round(e_sun - need * (1 + margin), 3)
+
+
+def _len(steps) -> timedelta:
+    return steps[1].start - steps[0].start if len(steps) > 1 else timedelta(minutes=15)
 
 
 # Prévision de la prochaine plage ON (commentaire de la carte)
@@ -169,13 +248,31 @@ def next_on_slot(
     return best
 
 
+def merged_on_slot(
+    slots: list | None, now: datetime, horizon: timedelta = timedelta(hours=24)
+) -> tuple[datetime, datetime, float | None] | None:
+    """C4 (v1.4.6) : prochaine plage ON, prolongée par celles qui la suivent sans interruption
+    (23 h 01 → 24 h puis 0 h → 5 h 59 = une seule plage de 23 h 01 à 5 h 59)."""
+    first = next_on_slot(slots, now, horizon)
+    if first is None:
+        return None
+    start, end, t_below = first
+    for _ in range(4):
+        nxt = next_on_slot(slots, end, horizon)
+        if nxt is None or nxt[0] > end + timedelta(minutes=2) or nxt[1] <= end:
+            break
+        end = nxt[1]
+    return start, end, t_below
+
+
 def on_slot_outlook(
-    temperature: float | None, t_below: float | None, target_reached: bool, ballon_sun_ok: bool
+    temperature: float | None, t_below: float | None, target_reached: bool, ballon_sun_ok: bool,
+    hygiene_due: bool = False,
 ) -> str:
     """Ce que le Chef fera de la prochaine plage ON, avec les données d'aujourd'hui (même règle que `step`)."""
     if target_reached or (t_below is not None and temperature is not None and temperature >= t_below):
         return OUTLOOK_HOT
-    if ballon_sun_ok:
+    if ballon_sun_ok and not hygiene_due:
         return OUTLOOK_SUN
     return OUTLOOK_HEAT
 

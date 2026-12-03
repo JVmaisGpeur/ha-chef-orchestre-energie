@@ -13,7 +13,7 @@
  *   gauge_warn: 80         # % de la puissance souscrite : jauge orange
  *   gauge_crit: 95         # jauge rouge
  */
-const ENERGY_CARD_VERSION = "1.4.0";
+const ENERGY_CARD_VERSION = "1.4.6";
 const CHEF = "chef_orchestre_energie";
 const TARIFF = "tarifs_electricite";
 const ZENDURE = "zendure_local";
@@ -143,6 +143,8 @@ const ENERGY_I18N = {
         hot: "Ballon chaud",
         shifted: "Plage ON déplacée",
         shift_heat: "Chauffe déplacée en cours",
+        hygiene: "Chauffe gardée pour l'hygiène",
+        spare: "Soleil au-delà du plan des batteries",
         offline: "Hors ligne",
         display_only: "Affichage seulement",
         autonomous: "En autonome",
@@ -285,6 +287,8 @@ const ENERGY_I18N = {
         hot: "Tank hot",
         shifted: "ON slot moved",
         shift_heat: "Moved heating running",
+        hygiene: "Heating kept for hygiene",
+        spare: "Sun beyond the batteries' plan",
         offline: "Offline",
         display_only: "Display only",
         autonomous: "Autonomous",
@@ -647,7 +651,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
       const sw = this._state(swId);
       const switchOn = sw ? sw.state === "on" : x.switch_on;
       const display = x.state === "display_only";
-      const tone = { routing: "good", hot: "good", locked: "blue", boost: "warn", shed: "warn", on_blocked: "blue", shifted: "blue", shift_heat: "warn" }[x.state] || "muted";
+      const tone = { routing: "good", hot: "good", locked: "blue", boost: "warn", shed: "warn", on_blocked: "blue", shifted: "blue", shift_heat: "warn", hygiene: "warn", spare: "good" }[x.state] || "muted";
       const state = r.states[x.state] || x.state;
       const disabled = !on || !x.online || display || !swId;
       return `<div class="rline ${x.online ? "" : "offline"}">

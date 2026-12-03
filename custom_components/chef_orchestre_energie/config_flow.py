@@ -13,6 +13,8 @@ from homeassistant.helpers import device_registry as dr, selector
 
 from . import sources as src
 from .const import (
+    CHARGE_TIMINGS,
+    CONF_CHARGE_TIMING,
     CONF_OUTDOOR_TEMP,
     CONF_SNOW_CAMERA,
     CONF_SNOW_ORDER,
@@ -726,6 +728,9 @@ class ChefOptionsFlow(OptionsFlow):
                 vol.Required(CONF_SOLAR_CORRECTION, default=cur[CONF_SOLAR_CORRECTION]): selector.BooleanSelector(),
                 vol.Required(CONF_TEMPO_ASSUMPTION, default=cur[CONF_TEMPO_ASSUMPTION]): _choice(TEMPO_COLORS, "tempo_assumption"),
                 vol.Required(CONF_FINISH_ADVANCE, default=cur[CONF_FINISH_ADVANCE]): _num(0, 120, 5, "min"),
+                vol.Required(
+                    CONF_CHARGE_TIMING, default=cur.get(CONF_CHARGE_TIMING, DEFAULTS[CONF_CHARGE_TIMING])
+                ): _choice(CHARGE_TIMINGS, "charge_timing"),
                 vol.Required(CONF_FULL_CHARGE_AUTO, default=cur[CONF_FULL_CHARGE_AUTO]): selector.BooleanSelector(),
                 vol.Required(CONF_FULL_CHARGE_DAYS, default=cur[CONF_FULL_CHARGE_DAYS]): _num(7, 28, 1, "d"),
             }

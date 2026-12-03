@@ -65,6 +65,12 @@ REASONS = [
 
 SOLAR_MIN_KWH = 0.02  # en dessous, on considère qu'il n'y a pas de soleil sur le pas
 MIN_CHARGE_KWH = 0.1  # en dessous, la charge ne vaut pas la peine
+# v1.4.6 (C8) : charge étalée dès le début des heures creuses
+CHARGE_LATE, CHARGE_SPREAD = "late", "spread"
+CHARGE_TIMINGS = [CHARGE_SPREAD, CHARGE_LATE]
+SPREAD_FACTOR = 1.25  # puissance × 1,25 : du temps gardé en réserve
+SPREAD_MIN_W = 600.0  # en dessous, le rendement des batteries chute
+LAST_NIGHT_H = 7.0  # week-end : la charge se fait la dernière nuit (23 h → 6 h)
 
 
 @dataclass
@@ -116,6 +122,7 @@ class Settings:
     # P1 (v1.4.0) : nuit sur batterie quand le soleil de demain suffit
     night_on_battery: bool = False
     night_reserve_kwh: float = 2.0  # réserve en plus du besoin des prochaines heures pleines
+    charge_timing: str = CHARGE_LATE  # v1.4.6 (C8) : « spread » = étalée dès le début des heures creuses
 
 
 @dataclass
@@ -165,6 +172,7 @@ class Plan:
     solar_kwh: float = 0.0  # production prévue sur la période à couvrir
     forecast_gain_eur: float = 0.0
     may_not_finish: bool = False
+    charge_power_w: float | None = None  # v1.4.6 (C8) : puissance de charge lissée
     power_alert: bool = False
     capacity_short: bool = False
     # P1 : off (désactivée ou nuit avec charge), active (la batterie alimente la maison
@@ -468,8 +476,54 @@ def compute_plan(
     return plan
 
 
+def spread_power_w(energy_kwh: float, hours: float, max_w: float) -> float:
+    """C8 : puissance lissée (énergie ÷ temps × 1,25), entre 600 W et la puissance des batteries."""
+    if hours <= 0:
+        return max_w
+    return max(min(SPREAD_MIN_W, max_w), min(max_w, energy_kwh / hours * 1000 * SPREAD_FACTOR))
+
+
+def _schedule_spread(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h: float) -> bool:
+    """C8 : charge étalée de la dernière nuit (au plus 7 h avant la fin) jusqu'à l'avance réglée.
+
+    Retourne False si la charge ne tient pas, même à pleine puissance : on garde alors le
+    placement « le plus tard possible », qui sait prendre la marge et le signaler."""
+    advance_steps = int(round(s.finish_advance_min / 60 / step_h))
+    last = max(ws + 1, we - advance_steps)
+    start = max(ws, we - int(round(LAST_NIGHT_H / step_h)))
+    if start >= last:
+        return False
+
+    def avail(k: int) -> float:
+        st = steps[k]
+        base_w = st.consumption_kwh / step_h * 1000
+        return max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
+
+    def fits(power_w: float) -> float | None:
+        remaining = plan.grid_energy_kwh
+        for k in range(start, last):
+            remaining -= min(power_w, avail(k)) / 1000 * step_h
+            if remaining <= 1e-6:
+                return steps[k].start + timedelta(hours=step_h)
+        return None
+
+    power = spread_power_w(plan.grid_energy_kwh, (last - start) * step_h, b.max_charge_w)
+    end = fits(power)
+    if end is None:
+        power = b.max_charge_w
+        end = fits(power)
+    if end is None:
+        return False
+    plan.charge_start = steps[start].start
+    plan.charge_end = end
+    plan.charge_power_w = round(power)
+    return True
+
+
 def _schedule_charge(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h: float) -> None:
-    """Place la charge le plus tard possible, en finissant avant la fin des HC."""
+    """Place la charge le plus tard possible, en finissant avant la fin des HC (ou étalée, C8)."""
+    if s.charge_timing == CHARGE_SPREAD and _schedule_spread(plan, steps, ws, we, b, s, step_h):
+        return
     advance_steps = int(round(s.finish_advance_min / 60 / step_h))
     last = max(ws, we - advance_steps)  # premier pas exclu
     remaining = plan.grid_energy_kwh
@@ -521,6 +575,8 @@ def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floor
                 if target_e is not None and e < target_e:
                     base_w = st.consumption_kwh / step_h * 1000
                     avail_w = max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
+                    if plan.charge_power_w is not None:  # C8 : puissance lissée
+                        avail_w = min(avail_w, plan.charge_power_w)
                     charge = min(avail_w / 1000 * step_h, (target_e - e) / eta)
             else:
                 mode = MODE_SMART_CHARGE if st.solar_kwh > SOLAR_MIN_KWH else MODE_OFF

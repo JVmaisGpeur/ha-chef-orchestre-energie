@@ -230,11 +230,13 @@
           "tempo_assumption": "Couleur Tempo supposée tant que celle de demain est inconnue",
           "finish_advance": "Finir la charge avant la fin des heures creuses de",
           "full_charge_auto": "Anticiper la calibration des batteries",
-          "full_charge_days": "Charge complète programmée après"
+          "full_charge_days": "Charge complète programmée après",
+          "charge_timing": "Moment de la charge de nuit"
         },
         "data_description": {
           "solar_correction": "Nécessite le capteur de production solaire réelle (Consommation).",
-          "full_charge_days": "Jours sans charge à 100 % avant de programmer une charge complète (20 par défaut). D'après le support Zendure, une calibration automatique peut se lancer après environ 30 jours."
+          "full_charge_days": "Jours sans charge à 100 % avant de programmer une charge complète (20 par défaut). D'après le support Zendure, une calibration automatique peut se lancer après environ 30 jours.",
+          "charge_timing": "Étalée : la charge commence au début des heures creuses à puissance lissée (25 % de temps en réserve, 600 W au moins) ; un gros consommateur la ralentit, elle rattrape ensuite. Le week-end, elle se fait la dernière nuit. Le plus tard possible : comportement d'avant la 1.4.6."
         }
       },
       "loads": {
@@ -401,6 +403,12 @@
     "usage_kind": {
       "options": {
         "cooking": "Cuisine"
+      }
+    },
+    "charge_timing": {
+      "options": {
+        "spread": "Étalée dès le début des heures creuses",
+        "late": "Le plus tard possible"
       }
     }
   },
@@ -698,6 +706,9 @@
     },
     "notify_snow_no": {
       "message": "Non"
+    },
+    "notify_hygiene_missed": {
+      "message": "Hygiène du ballon {name} : 55 °C n'ont pas été tenus depuis 24 h (sonde : {temperature} °C). Le rattrapage se fera aux heures creuses suivantes, ou chauffez maintenant depuis le routeur."
     }
   },
   "services": {

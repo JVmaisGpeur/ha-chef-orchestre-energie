@@ -48,6 +48,7 @@ from .const import (
     CONF_FULL_CHARGE_DAYS,
     CONF_ROUTER_DAILY_KWH,
     CONF_ROUTER_SHIFT,
+    CONF_CHARGE_TIMING,
     CONF_ROUTER_PRIORITY,
     CONF_ROUTERS,
     CONF_SUMMER_SOC,
@@ -130,6 +131,9 @@ from .fullcharge import (
     FullChargeTracker,
 )
 from .router_logic import (
+    hygiene_due as hygiene_due_from,
+    merged_on_slot,
+    solar_spare,
     OUTLOOK_HEAT,
     OUTLOOK_HOT,
     NightStep,
@@ -161,6 +165,7 @@ from .planner import (
     reserve_at,
     daylight_overflow,
     import_limit_w,
+    spread_power_w,
     wants_full_charge,
 )
 from .precision import PrecisionMixin
@@ -287,6 +292,11 @@ class Orchestrator(PrecisionMixin):
         self._router_threshold_check: datetime | None = None
         self.tomorrow_surplus_kwh: float | None = None
         self._battery_range_kwh: float | None = None
+        # v1.4.6 : hygiène du ballon (C1, C6), soleil au-delà du plan (C7)
+        self.router_hygiene: dict[str, bool] = {}
+        self._hygiene_checked: dict[str, datetime] = {}
+        self.router_spare: float | None = None
+        self._hygiene_window: str | None = None
         self._suspect_shown: list[str] | None = None  # R2 : réparation « SOC min égal à la réserve » affichée
         self._soc_checked: datetime | None = None  # dernier passage de _async_apply_soc
         # v1.4.2 : journal, confiance, marge automatique, ombres, neige
@@ -788,7 +798,9 @@ class Orchestrator(PrecisionMixin):
                 # déplacée par le Chef) ou en cours
                 w = self.router_windows.get(router)
                 heats = w is not None and w["outlook"] == OUTLOOK_HEAT
-                if heats and w["start"] <= when < w["end"]:
+                # C4 : la chauffe dure le temps estimé, pas toute la plage (sinon la charge étouffe)
+                heat_end = None if w is None else (w["end"] if w.get("shifted") else w.get("heat_end", w["end"]))
+                if heats and w["start"] <= when < heat_end:
                     total += power
                 elif (
                     when < now + STEP
@@ -941,6 +953,7 @@ class Orchestrator(PrecisionMixin):
             # reste comme en v1.3.6 et le plan dit « unavailable »)
             night_on_battery=p1_wanted and read,
             night_reserve_kwh=float(self.cfg.get(CONF_NIGHT_RESERVE, DEFAULTS[CONF_NIGHT_RESERVE])),
+            charge_timing=self.cfg.get(CONF_CHARGE_TIMING, DEFAULTS[CONF_CHARGE_TIMING]),
         )
         override = None
         if self.override:
@@ -1503,12 +1516,85 @@ class Orchestrator(PrecisionMixin):
         try:
             if maxc is not None:
                 value = maxc if ceiling is None else min(maxc, ceiling)
+                spread = self._spread_ceiling_w(now)
+                if spread is not None:
+                    value = min(value, spread)
                 await self._write_key("charge_power_limit", round(value / 10) * 10, now, delta=100)
             if maxd is not None:
                 await self._write_key("discharge_power_limit", 0.0 if no_discharge else maxd, now, delta=1)
             await self._write_key("excluded_power", round(self.excluded_w / 10) * 10, now, delta=50)
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Plafonds Zendure non écrits : %s", err)
+
+    def _spread_ceiling_w(self, now: datetime) -> float | None:
+        """C8 : pendant une charge étalée, puissance qui finit à temps avec 25 % de réserve.
+
+        Un gros consommateur fait baisser la charge (limite de soutirage de Zendure) ;
+        au calcul suivant, le temps restant ayant diminué, la puissance remonte."""
+        plan = self.plan
+        if (
+            self._battery_mode != MODE_GRID_CHARGE
+            or plan is None
+            or plan.charge_power_w is None
+            or plan.target_soc is None
+            or plan.window_end is None
+            or self.fc_action in (ACTION_NOW, ACTION_TONIGHT)
+        ):
+            return None
+        cap = src.state_float(self.hass, self.battery_entities.get("usable_capacity"))
+        soc = src.state_float(self.hass, self.battery_entities.get("electric_level"))
+        maxc = src.state_float(self.hass, self.battery_entities.get("max_charge_power")) or self._last_max_charge
+        if not cap or soc is None or not maxc:
+            return None
+        eta = self.efficiency_used ** 0.5
+        remaining = max(0.0, (plan.target_soc - soc) / 100 * cap / eta)
+        finish = plan.window_end - timedelta(minutes=int(self.cfg[CONF_FINISH_ADVANCE]))
+        hours = (finish - now).total_seconds() / 3600
+        return round(spread_power_w(remaining, hours, maxc))
+
+    async def _async_hygiene(self, dev: str, ents: dict[str, str], now: datetime) -> bool:
+        """C1 : hygiène du ballon à faire ? F1ATB ≥ 1.2.0 le dit ; sinon la sonde, toutes les 10 min."""
+        own = src.state_str(self.hass, ents.get("hygiene_due"))
+        if own in ("on", "off"):
+            self.router_hygiene[dev] = own == "on"
+            return self.router_hygiene[dev]
+        last = self._hygiene_checked.get(dev)
+        if last is None or now - last >= timedelta(minutes=10) or dev not in self.router_hygiene:
+            self._hygiene_checked[dev] = now
+            temps = await src.async_means(self.hass, ents.get("water_temperature"), now - timedelta(hours=25), now)
+            self.router_hygiene[dev] = hygiene_due_from(temps, now)
+        return self.router_hygiene[dev]
+
+    def _plan_spare(self, now: datetime) -> float | None:
+        """C7 : avance des batteries sur le plan du jour et du lendemain, None sans soleil."""
+        plan = self.plan
+        cap = src.state_float(self.hass, self.battery_entities.get("usable_capacity"))
+        if plan is None or not plan.steps or not cap or plan.soc_min is None:
+            return None
+        return solar_spare(plan.steps, now, cap, plan.soc_min, self.efficiency_used ** 0.5)
+
+    async def _async_check_hygiene_missed(self, now: datetime) -> None:
+        """C6 : à la fin des heures creuses, une alerte si l'hygiène d'un ballon n'est pas faite."""
+        plan = self.plan
+        end = plan.window_end if plan else None
+        if end is None:
+            return
+        key = end.isoformat()
+        if now < end:
+            self._hygiene_window = key
+            return
+        if self._hygiene_window != key:
+            return
+        self._hygiene_window = None
+        for r in self.routers:
+            dev = r["device_id"]
+            if r.get("usage", "water_heater") != "water_heater" or not self.router_hygiene.get(dev):
+                continue
+            temp = src.state_float(self.hass, self.router_entities.get(dev, {}).get("water_temperature"))
+            await self._async_send(
+                "notify_hygiene_missed",
+                {"name": r.get("name") or "", "temperature": "-" if temp is None else self._fmt_num(temp, 1)},
+            )
 
     # ------------------------------------------------------------ routeurs F1ATB (N5)
     async def _async_control_routers(self, now: datetime) -> None:
@@ -1526,6 +1612,7 @@ class Orchestrator(PrecisionMixin):
         priority = self.cfg[CONF_ROUTER_PRIORITY]
         surplus = self.tomorrow_surplus_kwh
         range_kwh = self._battery_range_kwh or 0.0
+        self.router_spare = self._plan_spare(now)
         status = []
         for r in self.routers:
             dev = r["device_id"]
@@ -1539,6 +1626,7 @@ class Orchestrator(PrecisionMixin):
             on_slot = self._router_on_slot(ents)
             ballon_sun_ok = self._ballon_sun_ok(dev)
             temperature = src.state_float(hass, ents.get("water_temperature"))
+            hygiene = await self._async_hygiene(dev, ents, now) if r.get("usage", "water_heater") == "water_heater" else False
             piloted = (
                 self.auto_control and self.router_control.get(dev, True) and online and enabled and has_service
             )
@@ -1548,7 +1636,7 @@ class Orchestrator(PrecisionMixin):
             shifted = bool(w and w["shifted"] and now < max(w["end"], w["slot_end"]))
             force_heat = False
             if shifted and w["start"] <= now < w["end"]:
-                live = on_slot_outlook(temperature, w["t_below"], reached, ballon_sun_ok)
+                live = on_slot_outlook(temperature, w["t_below"], reached, ballon_sun_ok, hygiene)
                 if live != OUTLOOK_HEAT:
                     self._router_heat_done[dev] = w["start"]  # ballon chaud : fenêtre terminée
                 force_heat = live == OUTLOOK_HEAT and self._router_heat_done.get(dev) != w["start"]
@@ -1571,6 +1659,8 @@ class Orchestrator(PrecisionMixin):
                         ballon_sun_ok=ballon_sun_ok,
                         force_heat=force_heat,
                         slot_shifted=shifted,
+                        hygiene_due=hygiene,
+                        spare_kwh=self.router_spare,
                     )
                 )
                 self.router_decisions[dev] = dec
@@ -1594,11 +1684,14 @@ class Orchestrator(PrecisionMixin):
                     "target_reached": reached,
                     "on_slot": on_slot,
                     "state": reason,
+                    "hygiene_due": hygiene,  # v1.4.6 (C1)
+                    "spare_kwh": self.router_spare,  # v1.4.6 (C7)
                     "next_on": self._router_next_on(dev, ents, now, temperature, reached, ballon_sun_ok),
                 }
             )
         self.router_status = status
         await self._async_check_router_threshold(now)
+        await self._async_check_hygiene_missed(now)
 
     def _router_power_w(self, device_id: str, ents: dict[str, str]) -> float | None:
         """Puissance du ballon : `load_power`, sinon `water_heater_power` (1.1.x), sinon la saisie."""
@@ -1632,7 +1725,8 @@ class Orchestrator(PrecisionMixin):
 
     def _router_slot(self, ents: dict[str, str], now: datetime) -> tuple[datetime, datetime, float | None] | None:
         state = self.hass.states.get(ents["planning"]) if ents.get("planning") else None
-        return next_on_slot(state.attributes.get("slots") if state else None, now)
+        # C4 (v1.4.6) : les plages ON qui se suivent comptent pour une seule
+        return merged_on_slot(state.attributes.get("slots") if state else None, now)
 
     def _router_plan_windows(self, now: datetime) -> None:
         """Prochaine plage ON de chaque routeur et ce que le Chef en fera, avant le plan des batteries.
@@ -1653,9 +1747,15 @@ class Orchestrator(PrecisionMixin):
                 continue
             start, end, t_below = slot
             piloted = self.auto_control and self.router_control.get(dev, True)
+            power = self._router_power_w(dev, ents)
+            need = self.router_daily_kwh.get(dev) or float(self.cfg[CONF_ROUTER_DAILY_KWH])
+            heat_end = end
+            if power:
+                heat_end = min(end, start + timedelta(hours=need / (power / 1000)) + timedelta(minutes=15))
             out[dev] = {
                 "start": start,
                 "end": end,
+                "heat_end": heat_end,
                 "slot_start": start,
                 "slot_end": end,
                 "t_below": t_below,
@@ -1667,6 +1767,7 @@ class Orchestrator(PrecisionMixin):
                     t_below,
                     src.state_str(self.hass, ents.get("target_reached")) == "on",
                     piloted and self._ballon_sun_ok(dev),
+                    self.router_hygiene.get(dev, True),
                 ),
             }
         self.router_windows = out
@@ -1719,7 +1820,7 @@ class Orchestrator(PrecisionMixin):
                 return None
             start, end, t_below = slot
             w = {"start": start, "end": end, "slot_start": start, "slot_end": end, "t_below": t_below, "shifted": False, "why": None}
-        outlook = on_slot_outlook(temperature, w["t_below"], reached, sun_ok)
+        outlook = on_slot_outlook(temperature, w["t_below"], reached, sun_ok, self.router_hygiene.get(dev, True))
         shifted = w["shifted"] and outlook == OUTLOOK_HEAT
         if shifted and self._router_heat_done.get(dev) == w["start"]:
             outlook, shifted = OUTLOOK_HOT, False

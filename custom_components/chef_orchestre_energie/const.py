@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.4.5"
+VERSION = "1.4.6"
 PLATFORMS = ["binary_sensor", "button", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -82,6 +82,8 @@ ROUTER_KEYS = (
     "load_power",
     "on_slot_active",
     "routing_power_threshold",
+    # ha-routeur-f1atb ≥ 1.2.0 (hygiène du ballon) : lu s'il existe
+    "hygiene_due",
 )
 ROUTER_REQUIRED = ("routed_power", "connected")
 # Clés acceptées par set_external_control : mode, boost, target_temperature
@@ -131,6 +133,9 @@ CONF_FULL_CHARGE_AUTO = "full_charge_auto"
 CONF_ROUTER_DAILY_KWH = "router_daily_kwh"  # besoin du ballon, si l'historique manque
 # v1.3.4 : le Chef peut déplacer la chauffe de la plage ON dans les heures creuses
 CONF_ROUTER_SHIFT = "router_shift"
+# v1.4.6 (C8) : moment de la charge réseau
+CONF_CHARGE_TIMING = "charge_timing"
+CHARGE_TIMINGS = ["spread", "late"]
 # v1.4.2 (Q5) : neige sur les panneaux, sources facultatives
 CONF_WEATHER_ENTITY = "weather_entity"
 CONF_OUTDOOR_TEMP = "outdoor_temperature"
@@ -181,6 +186,7 @@ DEFAULTS = {
     CONF_FULL_CHARGE_AUTO: True,
     CONF_ROUTER_DAILY_KWH: 3.0,
     CONF_ROUTER_SHIFT: False,
+    CONF_CHARGE_TIMING: "spread",
     CONF_SNOW_RISK: "auto",
     CONF_SNOW_ORDER: ["answer", "camera", "production", "ground", "weather"],
 }

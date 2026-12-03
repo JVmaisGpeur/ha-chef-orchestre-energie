@@ -230,11 +230,13 @@
           "tempo_assumption": "Assumed Tempo colour while tomorrow's is unknown",
           "finish_advance": "Finish charging before the end of off-peak hours by",
           "full_charge_auto": "Anticipate battery calibration",
-          "full_charge_days": "Full charge scheduled after"
+          "full_charge_days": "Full charge scheduled after",
+          "charge_timing": "Night charge timing"
         },
         "data_description": {
           "solar_correction": "Needs the actual solar production sensor (Consumption).",
-          "full_charge_days": "Days without a 100 % charge before a full charge is scheduled (20 by default). According to Zendure support, an automatic calibration may start after about 30 days."
+          "full_charge_days": "Days without a 100 % charge before a full charge is scheduled (20 by default). According to Zendure support, an automatic calibration may start after about 30 days.",
+          "charge_timing": "Spread: charging starts at the beginning of off-peak hours at a smoothed power (25 % spare time, at least 600 W); a large appliance slows it down, then it catches up. At weekends it happens on the last night. As late as possible: behaviour before 1.4.6."
         }
       },
       "loads": {
@@ -401,6 +403,12 @@
     "usage_kind": {
       "options": {
         "cooking": "Cooking"
+      }
+    },
+    "charge_timing": {
+      "options": {
+        "spread": "Spread from the start of off-peak hours",
+        "late": "As late as possible"
       }
     }
   },
@@ -698,6 +706,9 @@
     },
     "notify_snow_no": {
       "message": "No"
+    },
+    "notify_hygiene_missed": {
+      "message": "Water heater {name} hygiene: 55 °C was not held in the last 24 h (probe: {temperature} °C). It will catch up during the next off-peak hours, or heat now from the router."
     }
   },
   "services": {
