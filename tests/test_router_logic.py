@@ -88,7 +88,7 @@ def test_charge_reseau_leve_le_plafond_routeur_d_abord():
     assert rl.combine([d, boost], grid_charging=True) == (None, True)
 
 
-# Planning réel d'un ECS_F1ATB : plage ON de 4:00 à 5:59, chauffe sous 50 °C
+# Planning type d'un routeur de ballon : plage ON de 4:00 à 5:59, chauffe sous 50 °C
 SLOTS = [
     {"start_min": 0, "end_min": 240, "kind": "off", "temp_channel": 0, "t_below": 45},
     {"start_min": 240, "end_min": 359, "kind": "on", "temp_channel": 0, "t_below": 50},
