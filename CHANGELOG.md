@@ -7,6 +7,7 @@
 - **Alerte d'hygiène (C6)** : à la fin des heures creuses, une notification (niveau « alertes ») si un ballon n'a pas tenu 55 °C dans les 24 h.
 - **Planning du routeur lu en entier (C4)** : les plages ON qui se suivent (23 h 01 → 24 h, puis 0 h → 5 h 59) comptent pour une seule, et la chauffe ne pèse sur la puissance que le temps estimé (besoin quotidien ÷ puissance du ballon + 15 min), pas toute la plage.
 - **Soleil au-delà du plan (C7)** : en « batteries d'abord », le routeur s'ouvre aussi quand les batteries ont de l'avance sur le plan du jour et du lendemain (énergie prévue au coucher du soleil moins le besoin jusqu'à la fin des heures pleines du lendemain, + 5 %) et que du surplus part au réseau ; il se referme dès que l'avance disparaît ou que les batteries se déchargent. États « hygiene » et « spare » sur la carte Énergie ; attributs `hygiene_due` et `spare_kwh` des routeurs.
+- **Neige (correction)** : l'après-midi, une neige annoncée pour la nuit et une bonne production du jour se contredisaient à chaque passage (toutes les 10 minutes : « annoncée », puis « fonte ») et le plan de la nuit basculait entre charge et rien. Une production revenue dit seulement que les panneaux sont dégagés maintenant : elle n'efface plus une neige encore à venir, et une neige déjà tombée puis fondue ne revient plus par la météo. Défaut présent depuis la 1.4.4.
 
 ## 1.4.5 – 01/12/2026
 

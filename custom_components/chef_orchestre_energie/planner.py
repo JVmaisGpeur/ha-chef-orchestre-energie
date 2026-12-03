@@ -499,7 +499,7 @@ def _schedule_spread(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h:
         base_w = st.consumption_kwh / step_h * 1000
         return max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
 
-    def fits(power_w: float) -> float | None:
+    def fits(power_w: float) -> datetime | None:
         remaining = plan.grid_energy_kwh
         for k in range(start, last):
             remaining -= min(power_w, avail(k)) / 1000 * step_h

@@ -132,6 +132,7 @@ from .fullcharge import (
 )
 from .router_logic import (
     hygiene_due as hygiene_due_from,
+    window_passed,
     merged_on_slot,
     solar_spare,
     OUTLOOK_HEAT,
@@ -296,7 +297,7 @@ class Orchestrator(PrecisionMixin):
         self.router_hygiene: dict[str, bool] = {}
         self._hygiene_checked: dict[str, datetime] = {}
         self.router_spare: float | None = None
-        self._hygiene_window: str | None = None
+        self._hygiene_window: datetime | None = None
         self._suspect_shown: list[str] | None = None  # R2 : réparation « SOC min égal à la réserve » affichée
         self._soc_checked: datetime | None = None  # dernier passage de _async_apply_soc
         # v1.4.2 : journal, confiance, marge automatique, ombres, neige
@@ -1576,16 +1577,9 @@ class Orchestrator(PrecisionMixin):
     async def _async_check_hygiene_missed(self, now: datetime) -> None:
         """C6 : à la fin des heures creuses, une alerte si l'hygiène d'un ballon n'est pas faite."""
         plan = self.plan
-        end = plan.window_end if plan else None
-        if end is None:
+        fire, self._hygiene_window = window_passed(self._hygiene_window, plan.window_end if plan else None, now)
+        if not fire:
             return
-        key = end.isoformat()
-        if now < end:
-            self._hygiene_window = key
-            return
-        if self._hygiene_window != key:
-            return
-        self._hygiene_window = None
         for r in self.routers:
             dev = r["device_id"]
             if r.get("usage", "water_heater") != "water_heater" or not self.router_hygiene.get(dev):

@@ -104,6 +104,7 @@ class SnowInputs:
     weather_configured: bool = False
     snowed_recently: bool = False  # la météo a dit « neige » dans les 72 h
     snow_forecast: bool = False  # neige dans les 24 h passées ou la nuit à venir, ≤ 2 °C au lever
+    snow_coming: bool = False  # v1.4.6 : neige encore à venir (pas déjà tombée), ≤ 2 °C au lever
 
 
 def _cold(t: float | None) -> bool:
@@ -134,7 +135,8 @@ def signal(source: str, i: SnowInputs) -> str | None:
         return None
     if source == SRC_PRODUCTION:
         if i.production_recovered:
-            return "no"
+            # v1.4.6 : panneaux dégagés maintenant, ce qui ne dit rien de la neige à venir
+            return None if i.snow_coming else "no"
         if i.low_production and _cold(i.temperature):
             if i.weather_configured and not (i.snowed_recently or ground_fell(i)):
                 return None  # un nuage imprévu
@@ -145,6 +147,9 @@ def signal(source: str, i: SnowInputs) -> str | None:
             return None  # jamais « couverts » quand la production est revenue
         return "yes" if ground_fell(i) else None
     if source == SRC_WEATHER:
+        if i.production_recovered:
+            # v1.4.6 : la neige déjà tombée a fondu, seule la neige à venir compte encore
+            return "yes" if i.snow_coming else None
         return "yes" if i.snow_forecast else None
     return None
 
@@ -226,7 +231,7 @@ class SnowTracker:
         was_active = self.active
         order = [s for s in order if s in SOURCES] or DEFAULT_ORDER
         verdict, source = None, None
-        if was_active and i.production_recovered and not self._answered_recently(i.now):
+        if was_active and i.production_recovered and not i.snow_coming and not self._answered_recently(i.now):
             # v1.4.4 : panneaux dégagés, quel que soit le signe qui avait parlé (une réponse
             # « Oui » ou une image du matin ne retient plus la neige)
             verdict, source, order = "no", SRC_PRODUCTION, []

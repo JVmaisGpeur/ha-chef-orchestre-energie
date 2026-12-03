@@ -177,6 +177,18 @@ def hygiene_due(
     return True
 
 
+def window_passed(watched: datetime | None, current_end: datetime | None, now: datetime) -> tuple[bool, datetime | None]:
+    """C6 : la fin des heures creuses surveillée est-elle passée ? Retourne (alerter, nouvelle fin).
+
+    La fin surveillée est gardée à part : à 6 h, le plan recalculé montre déjà la nuit
+    suivante, et la fin qui vient de passer serait sinon perdue."""
+    fire = watched is not None and now >= watched
+    nxt = None if fire else watched
+    if current_end is not None and now < current_end:
+        nxt = current_end
+    return fire, nxt
+
+
 def solar_spare(steps, now: datetime, capacity_kwh: float, soc_min: float, eta: float,
                 margin: float = SPARE_MARGIN) -> float | None:
     """C7 : avance des batteries sur le plan du jour et du lendemain (kWh), None sans soleil.

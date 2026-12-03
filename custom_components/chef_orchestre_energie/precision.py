@@ -456,10 +456,10 @@ class PrecisionMixin:
                     daily[k] = max(daily[k], float(it["temperature"]))
             self._weather_daily = dict(daily)
 
-    def _snow_forecast(self, now: datetime, sunrise: datetime | None) -> bool:
-        """Neige dans les 24 h passées ou dans la nuit à venir, avec 2 °C ou moins au lever."""
+    def _snow_forecast(self, now: datetime, sunrise: datetime | None) -> tuple[bool, bool]:
+        """(neige dans les 24 h passées ou à venir, neige encore à venir), avec 2 °C ou moins au lever."""
         if not self.cfg.get(CONF_WEATHER_ENTITY):
-            return False
+            return False, False
         recent = bool(self.snow.last_snow_weather) and now - (
             dt_util.parse_datetime(self.snow.last_snow_weather) or now - timedelta(days=9)
         ) <= timedelta(hours=24)
@@ -476,7 +476,8 @@ class PrecisionMixin:
                 cold = float(it["temperature"]) if cold is None else min(cold, float(it["temperature"]))
         if cold is None:
             cold = self._temperature()
-        return (recent or coming) and cold is not None and cold <= 2.0
+        cold_ok = cold is not None and cold <= 2.0
+        return (recent or coming) and cold_ok, coming and cold_ok
 
     def _sunrise(self, now: datetime) -> datetime | None:
         from homeassistant.helpers.sun import get_astral_event_date
@@ -583,6 +584,7 @@ class PrecisionMixin:
             await self._async_production(now)
         else:
             self._production = (False, False)
+        forecast, coming = self._snow_forecast(now, self._next_sunrise(now))
         inputs = SnowInputs(
             now=now,
             temperature=temperature,
@@ -595,7 +597,8 @@ class PrecisionMixin:
             production_recovered=self._production[1],
             weather_configured=bool(self.cfg.get(CONF_WEATHER_ENTITY)),
             snowed_recently=self.snow.snowed_recently(now),
-            snow_forecast=self._snow_forecast(now, self._next_sunrise(now)),
+            snow_forecast=forecast,
+            snow_coming=coming,
         )
         before = (self.snow.state, self.snow.morning_only)
         order = [s for s in (self.cfg.get(CONF_SNOW_ORDER) or DEFAULT_ORDER)]

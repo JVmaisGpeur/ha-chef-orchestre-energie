@@ -196,3 +196,54 @@ def test_pas_d_avance_pas_d_ouverture():
     lg = rl.RouterLogic()
     for m in range(5):  # avance, mais rien ne part au réseau
         assert lg.step(day(now=T0 + timedelta(minutes=m), spare_kwh=3.0, grid_export=False)).lock
+
+
+def test_fin_des_heures_creuses_surveillee_meme_apres_le_recalcul():
+    """C6 : à 6 h, le plan montre déjà la nuit suivante ; l'alerte part quand même, une fois."""
+    six = datetime(2026, 12, 4, 6, 0, tzinfo=TZ)
+    tomorrow = six + timedelta(days=1)
+    fire, watched = rl.window_passed(None, six, six - timedelta(hours=3))
+    assert not fire and watched == six
+    fire, watched = rl.window_passed(watched, tomorrow, six + timedelta(seconds=30))  # plan déjà recalculé
+    assert fire and watched == tomorrow
+    fire, watched = rl.window_passed(watched, tomorrow, six + timedelta(minutes=1))
+    assert not fire
+
+
+# ------------------------------------------------------------------ neige : plus d'oscillation (vu le 3/12 sur la v1.4.5)
+from conftest import snow as S  # noqa: E402
+
+WEATHER_FIRST = [S.SRC_ANSWER, S.SRC_CAMERA, S.SRC_WEATHER, S.SRC_PRODUCTION, S.SRC_GROUND]
+
+
+@pytest.mark.parametrize("order", [S.DEFAULT_ORDER, WEATHER_FIRST])
+def test_neige_annoncee_pour_la_nuit_ne_bascule_plus_toutes_les_10_minutes(order):
+    """13 h 29 : la météo annonce de la neige cette nuit, la production du jour est bonne.
+
+    Avant : « annoncée » ↔ « fonte » à chaque passage, le plan basculait charge ↔ rien.
+    """
+    t = S.SnowTracker()
+    afternoon = datetime(2026, 12, 3, 13, 29, tzinfo=TZ)
+    states = []
+    for k in range(6):
+        i = S.SnowInputs(
+            afternoon + timedelta(minutes=10 * k), temperature=1.0, production_recovered=True,
+            weather_configured=True, snow_forecast=True, snow_coming=True,
+        )
+        states.append(t.evaluate(i, order)[0])
+    assert len(set(states)) == 1 and states[0] == S.STATE_FORECAST
+
+
+@pytest.mark.parametrize("order", [S.DEFAULT_ORDER, WEATHER_FIRST])
+def test_neige_deja_tombee_et_fondue_ne_revient_pas_par_la_meteo(order):
+    """Le matin : neige tombée cette nuit, rien d'autre annoncé, la production revient : fonte, et elle tient."""
+    t = S.SnowTracker(state=S.STATE_FORECAST, source=S.SRC_WEATHER, since="2026-12-03")
+    morning = datetime(2026, 12, 3, 11, 0, tzinfo=TZ)
+    states = []
+    for k in range(6):
+        i = S.SnowInputs(
+            morning + timedelta(minutes=10 * k), temperature=1.0, production_recovered=True,
+            weather_configured=True, snow_forecast=True, snow_coming=False,
+        )
+        states.append(t.evaluate(i, order)[0])
+    assert set(states) == {S.STATE_MELTING}
