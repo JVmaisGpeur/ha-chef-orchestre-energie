@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.7 – 04/12/2026
+
+- **L'hygiène passe avant « ballon chaud » (C9)** : sur une plage ON, le Chef ne verrouille plus le routeur parce que le ballon est « chaud » tant que l'hygiène est à faire. Avec ha-routeur-f1atb ≥ 1.2.0, « ballon chaud » reste vrai jusqu'à la cible moins l'hystérésis (52 °C pour 55 °C) : sans cette règle, un ballon à 53 °C dont les 55 °C n'ont pas été tenus depuis 24 h n'aurait jamais été chauffé.
+- **Une seule alerte d'hygiène (C10)** : quand le routeur suit lui-même l'hygiène (ha-routeur-f1atb ≥ 1.2.0, qui fonctionne aussi sans le Chef), c'est lui qui alerte, avec son propre minimum ; le Chef se tait. Il garde son alerte avec un routeur plus ancien.
+
 ## 1.4.6 – 03/12/2026
 
 - **Charge étalée dès le début des heures creuses (C8)** : la charge réseau commence au début des heures creuses, à puissance lissée (énergie ÷ temps restant × 1,25, 600 W au moins), au lieu du plus tard possible. Pendant la charge, la limite de soutirage déjà envoyée à Zendure la ralentit quand un gros consommateur démarre ; la puissance, recalculée à chaque minute à partir du niveau atteint et du temps restant, remonte ensuite pour finir à temps. Le week-end, la charge se fait la dernière nuit. Si elle ne tient pas même à pleine puissance, le placement d'avant reprend. Réglage « Moment de la charge de nuit » (Configurer → Avancé) : étalée (par défaut) ou le plus tard possible.

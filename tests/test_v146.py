@@ -94,7 +94,7 @@ def test_plage_on_jamais_bloquee_tant_que_l_hygiene_est_a_faire():
     assert rl.RouterLogic().step(inp(hygiene_due=False)).lock  # soleil demain, hygiène faite
     dec = rl.RouterLogic().step(inp(hygiene_due=True))
     assert not dec.lock and dec.no_discharge and dec.reason == rl.R_HYGIENE
-    assert rl.RouterLogic().step(inp(hygiene_due=True, target_reached=True)).lock  # ballon chaud
+    assert rl.RouterLogic().step(inp(hygiene_due=False, target_reached=True)).lock  # ballon chaud, hygiène faite
     assert rl.on_slot_outlook(40, 55, False, True, hygiene_due=True) == rl.OUTLOOK_HEAT
     assert rl.on_slot_outlook(40, 55, False, True, hygiene_due=False) == rl.OUTLOOK_SUN
 

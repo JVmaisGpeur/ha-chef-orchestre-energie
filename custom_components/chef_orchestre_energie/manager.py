@@ -131,6 +131,7 @@ from .fullcharge import (
     FullChargeTracker,
 )
 from .router_logic import (
+    chef_alerts_hygiene,
     hygiene_due as hygiene_due_from,
     window_passed,
     merged_on_slot,
@@ -1584,7 +1585,11 @@ class Orchestrator(PrecisionMixin):
             dev = r["device_id"]
             if r.get("usage", "water_heater") != "water_heater" or not self.router_hygiene.get(dev):
                 continue
-            temp = src.state_float(self.hass, self.router_entities.get(dev, {}).get("water_temperature"))
+            ents = self.router_entities.get(dev, {})
+            # C10 (v1.4.7) : un routeur qui suit lui-même l'hygiène (F1ATB ≥ 1.2.0) envoie sa propre alerte
+            if not chef_alerts_hygiene(src.state_str(self.hass, ents.get("hygiene_due"))):
+                continue
+            temp = src.state_float(self.hass, ents.get("water_temperature"))
             await self._async_send(
                 "notify_hygiene_missed",
                 {"name": r.get("name") or "", "temperature": "-" if temp is None else self._fmt_num(temp, 1)},

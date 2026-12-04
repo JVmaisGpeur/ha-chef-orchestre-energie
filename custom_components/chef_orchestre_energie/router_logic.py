@@ -98,9 +98,8 @@ class RouterLogic:
             self.unlock_since = None
             if i.slot_shifted:
                 return RouterDecision(True, R_SHIFTED)
-            if i.target_reached:
-                return RouterDecision(True, R_ON_BLOCKED)
-            if i.ballon_sun_ok and not i.hygiene_due:
+            # C9 (v1.4.7) : l'hygiène passe avant « ballon chaud », qui peut être tenu par une hystérésis
+            if not i.hygiene_due and (i.target_reached or i.ballon_sun_ok):
                 return RouterDecision(True, R_ON_BLOCKED)
             # C1 : jamais bloquée tant que l'hygiène n'est pas faite ; les batteries ne paient pas
             return RouterDecision(False, R_HYGIENE if i.ballon_sun_ok else R_BOOST, no_discharge=True)
@@ -370,3 +369,11 @@ def combine(decisions: list[RouterDecision], *, grid_charging: bool = False) -> 
     """
     ceilings = [] if grid_charging else [d.charge_ceiling_w for d in decisions if d.charge_ceiling_w is not None]
     return (min(ceilings) if ceilings else None), any(d.no_discharge for d in decisions)
+
+
+def chef_alerts_hygiene(router_hygiene_state: str | None) -> bool:
+    """C10 (v1.4.7) : le Chef n'alerte que si le routeur ne suit pas lui-même l'hygiène.
+
+    F1ATB ≥ 1.2.0 publie `hygiene_due` (« on » / « off ») et envoie sa propre alerte, avec son
+    propre minimum ; le Chef se tait alors pour éviter deux messages pour un même oubli."""
+    return router_hygiene_state not in ("on", "off")
