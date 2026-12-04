@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.8 – 04/12/2026
+
+Mieux prévoir, mieux mesurer.
+
+- **Diagnostics (D1)** : « Télécharger les diagnostics » sur l'entrée donne le journal des prévisions, le profil de consommation, le niveau et les ombres du solaire, le rendement, le plan en cours et les sources trouvées (par rôle). Noms d'entités, identifiants et service de notification masqués ; rien n'est envoyé.
+- **Période des prévisions (D2)** : « Production solaire prévue » et « Consommation prévue » portent sur les prochaines heures pleines, ce qui à 6 h veut dire le lendemain. Elles le disent dans leur nom et par les attributs `period_start` et `period_end` ; leur historique est gardé. Deux capteurs de diagnostic, désactivés par défaut : « Production solaire prévue aujourd'hui » et « demain ».
+- **Solaire d'hiver mélangé à la moyenne récente (D3)** : solaire utilisé = w × prévision corrigée + (1 − w) × moyenne réelle des 7 derniers jours ; w mesuré sur les 14 derniers jours du journal, entre 0,3 et 1 (0,5 pendant l'apprentissage). Pour les jours à venir, médiane des 3 dernières lectures de la prévision : un pic isolé ne change plus le plan du soir. Le journal garde la prévision corrigée et la valeur mélangée ; la confiance juge la valeur mélangée.
+- **Jour rouge Tempo anticipé (D4)** : avec ha-tarifs-electricite ≥ 1.4.0, un jour rouge confirmé ou probable dans les 2 jours ouvrés fait garder l'énergie des batteries en heures pleines bleues ou blanches, moins le soleil attendu d'ici là. Un rouge probable ne fait jamais charger au réseau. Raison sur la carte (« Énergie gardée pour le jour rouge probable du … »), attributs `red_day`, `red_confirmed`, `red_keep_kwh` du plan.
+- **Apprentissage plus rapide (D5)** : dès 3 jours complets de statistiques, la moyenne réelle (gros consommateurs exclus retirés) remplace la consommation saisie à l'installation, en attendant le profil appris (7 jours). La journée en cours ne compte plus comme un jour de données. Alerte dans Réparations si l'énergie d'un chauffe-eau piloté ne peut pas être retirée du besoin.
+- **Journal migré (D6)** : une fonction de migration par version ; les journées dont le réel est à refaire sont relues dans les statistiques au lieu d'être perdues. Seules les prévisions passées fausses sont effacées.
+- **Rendement mesuré plus vite (D7)** : sans compteurs côté prise utilisables, mesure « provisoire » dès 1,5 fois la capacité chargée (stock qui varie de 15 % au plus), ordinaire dès 3 fois ; toujours entre 60 et 95 %. Attributs `provisional`, `ac_rejected` et, dans `cycles`, `missing_kwh`.
+
 ## 1.4.7 – 04/12/2026
 
 - **L'hygiène passe avant « ballon chaud » (C9)** : sur une plage ON, le Chef ne verrouille plus le routeur parce que le ballon est « chaud » tant que l'hygiène est à faire. Avec ha-routeur-f1atb ≥ 1.2.0, « ballon chaud » reste vrai jusqu'à la cible moins l'hystérésis (52 °C pour 55 °C) : sans cette règle, un ballon à 53 °C dont les 55 °C n'ont pas été tenus depuis 24 h n'aurait jamais été chauffé.

@@ -468,13 +468,13 @@
         "name": "Début de charge"
       },
       "forecast_consumption": {
-        "name": "Consommation prévue"
+        "name": "Consommation prévue (prochaines heures pleines)"
       },
       "peak_need": {
         "name": "Besoin en heures pleines"
       },
       "forecast_solar": {
-        "name": "Production solaire prévue"
+        "name": "Production solaire prévue (prochaines heures pleines)"
       },
       "forecast_gain": {
         "name": "Gain prévu"
@@ -538,6 +538,12 @@
       },
       "forecast_confidence": {
         "name": "Confiance de la prévision"
+      },
+      "solar_today": {
+        "name": "Production solaire prévue aujourd'hui"
+      },
+      "solar_tomorrow": {
+        "name": "Production solaire prévue demain"
       }
     },
     "switch": {
@@ -665,6 +671,10 @@
     "solar_level_bound": {
       "title": "Correction du solaire bloquée à sa limite",
       "description": "La production réelle s'écarte tellement de la prévision solaire que la correction du Chef reste bloquée à sa limite ({level}) depuis 7 jours : le plan sous-estime ou surestime le soleil. Vérifiez l'intégration de prévision (puissance crête, inclinaison, orientation) et le capteur de production réelle."
+    },
+    "router_energy_counted": {
+      "title": "Énergie du chauffe-eau comptée dans le besoin",
+      "description": "Le Chef d'orchestre ne peut pas lire l'énergie envoyée à ces chauffe-eau : {routers}. Leur énergie reste donc dans le besoin des heures pleines que les batteries doivent couvrir, ce qui peut faire charger trop. Vérifiez que ha-routeur-f1atb fournit le capteur « Énergie routée totale », puis ouvrez Configurer → Gros consommateurs."
     }
   },
   "exceptions": {

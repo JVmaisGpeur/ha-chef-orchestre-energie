@@ -4,6 +4,9 @@ La consommation de la maison est apprise heure par heure, séparément pour troi
 types de jour : semaine, samedi, dimanche et jours fériés. La valeur retenue
 pour une heure est la médiane des dernières semaines, qui résiste mieux qu'une
 moyenne aux journées exceptionnelles.
+
+v1.4.8 (D5) : dès 3 jours complets, la moyenne réelle remplace la valeur saisie à
+l'installation, en attendant les 7 jours du profil appris.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ RELIABILITY_LOW = "low"
 RELIABILITY_MEDIUM = "medium"
 RELIABILITY_GOOD = "good"
 RELIABILITIES = [RELIABILITY_LOW, RELIABILITY_MEDIUM, RELIABILITY_GOOD]
+EARLY_DAYS = 3  # D5 (v1.4.8) : jours complets avant de quitter la valeur saisie
+LEARNED_DAYS = 7  # profil appris heure par heure
 
 # Forme type d'une journée de maison (part de la consommation par heure, somme = 1).
 # Sert tant qu'il n'y a pas assez d'historique.
@@ -81,6 +86,8 @@ class ConsumptionProfile:
         self.daily_kwh_fallback = daily_kwh_fallback
         self.hourly: dict[str, list[float | None]] = {t: [None] * 24 for t in DAY_TYPES}
         self.days_of_data = 0
+        self.early_daily: float | None = None  # D5 : moyenne des jours complets (3 à 6 jours)
+        self.early_shape: list[float] = list(DEFAULT_SHAPE)
 
     def learn(self, samples: list[tuple[datetime, float]], weeks: int = 4) -> None:
         """Apprend à partir de valeurs horaires (début d'heure en heure locale, kWh).
@@ -88,6 +95,8 @@ class ConsumptionProfile:
         Seules les `weeks` dernières semaines sont gardées. Les valeurs négatives
         ou aberrantes (plus de 36 kWh en une heure) sont ignorées.
         """
+        self.early_daily = None
+        self.early_shape = list(DEFAULT_SHAPE)
         if not samples:
             self.days_of_data = 0
             self.hourly = {t: [None] * 24 for t in DAY_TYPES}
@@ -95,16 +104,35 @@ class ConsumptionProfile:
         last = max(ts for ts, _ in samples)
         since = last - timedelta(weeks=weeks)
         buckets: dict[tuple[str, int], list[float]] = defaultdict(list)
-        days: set[date] = set()
+        hours: dict[date, set[int]] = defaultdict(set)
+        totals: dict[date, float] = defaultdict(float)
         for ts, kwh in samples:
             if ts <= since or kwh is None or kwh < 0 or kwh > 36:
                 continue
             buckets[(day_type(ts.date()), ts.hour)].append(kwh)
-            days.add(ts.date())
-        self.days_of_data = len(days)
+            hours[ts.date()].add(ts.hour)
+            totals[ts.date()] += kwh
+        # v1.4.8 (D5) : seules les journées complètes comptent (pas la journée en cours)
+        complete = [d for d, h in hours.items() if len(h) >= 23 and d < last.date()]
+        self.days_of_data = len(complete)
         self.hourly = {t: [None] * 24 for t in DAY_TYPES}
         for (t, h), values in buckets.items():
             self.hourly[t][h] = median(values)
+        if EARLY_DAYS <= len(complete) < LEARNED_DAYS:
+            self.early_daily = sum(totals[d] for d in complete) / len(complete)
+            shape = [self.hourly[WEEKDAY][h] for h in range(24)]
+            if any(v is None for v in shape):
+                shape = [self.hourly[day_type(complete[-1])][h] for h in range(24)]
+            if all(v is not None for v in shape) and sum(shape) > 0:
+                total = sum(shape)
+                self.early_shape = [v / total for v in shape]
+
+    @property
+    def source(self) -> str:
+        """« entered » (valeur saisie), « early » (moyenne de 3 à 6 jours) ou « learned »."""
+        if self.days_of_data >= LEARNED_DAYS:
+            return "learned"
+        return "early" if self.early_daily is not None else "entered"
 
     @property
     def reliability(self) -> str:
@@ -117,7 +145,9 @@ class ConsumptionProfile:
     def hour_kwh(self, when: datetime) -> float:
         """Consommation prévue pour l'heure qui contient `when`."""
         fallback = self.daily_kwh_fallback * DEFAULT_SHAPE[when.hour]
-        if self.days_of_data < 7:
+        if self.days_of_data < LEARNED_DAYS:
+            if self.early_daily is not None:  # D5 : moyenne réelle, forme réelle si connue
+                return self.early_daily * self.early_shape[when.hour]
             return fallback
         t = day_type(when.date())
         v = self.hourly[t][when.hour]
@@ -250,6 +280,30 @@ def cycle_efficiency(charged: float, delivered: float, stock_change: float, capa
     if abs(stock_change) > CYCLE_MAX_STOCK_SHARE * charged:
         return None
     return round((delivered + stock_change) / charged, 3)
+
+
+CYCLE_PROVISIONAL = 1.5  # D7 (v1.4.8) : mesure « provisoire » dès 1,5 cycle
+CYCLE_PROVISIONAL_STOCK_SHARE = 0.15  # et une variation du stock d'au plus 15 %
+
+
+def cycle_thresholds(capacity: float) -> tuple[float, float]:
+    """Énergie chargée pour une mesure provisoire, puis pour une mesure ordinaire (kWh)."""
+    return max(CYCLE_PROVISIONAL * capacity, CYCLE_MIN_KWH), max(CYCLE_MIN * capacity, CYCLE_MIN_KWH)
+
+
+def cycle_measure(
+    charged: float, delivered: float, stock_change: float, capacity: float
+) -> tuple[float | None, bool]:
+    """D7 : (rendement, provisoire). Dès 1,5 cycle, mesure provisoire si le stock a peu
+    changé (15 % au plus) ; dès 3 cycles, mesure ordinaire (25 % au plus)."""
+    if capacity <= 0:
+        return None, False
+    provisional, full = cycle_thresholds(capacity)
+    if charged >= full:
+        return cycle_efficiency(charged, delivered, stock_change, capacity), False
+    if charged >= provisional and abs(stock_change) <= CYCLE_PROVISIONAL_STOCK_SHARE * charged:
+        return round((delivered + stock_change) / charged, 3), True
+    return None, False
 
 
 def within_efficiency_bounds(eta: float | None) -> bool:

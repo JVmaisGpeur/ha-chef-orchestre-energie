@@ -87,6 +87,18 @@ Les nuits sans recharge au réseau, la batterie alimente la maison pendant les h
 - **Jamais** pendant une nuit de recharge, une consigne imposée, une charge planifiée (ballon, voiture, gros consommateur) ou sans prévision solaire (``night_on_battery: unavailable``).
 - Quand elle s'applique, ce plancher remplace la réserve fixe des nuits non rentables.
 
+### Énergie gardée pour un jour rouge Tempo
+
+Avec ha-tarifs-electricite ≥ 1.4.0 et une offre Tempo, le Chef d'orchestre lit les couleurs des jours à venir, confirmées ou probables. Quand un jour rouge arrive dans les 2 jours ouvrés (un vendredi, le lundi compte), la batterie ne se décharge plus, en heures pleines bleues ou blanches, sous l'énergie qu'il faudra pendant ce rouge : besoin de ses heures pleines, pertes et marge comprises, moins le soleil prévu d'ici là (garder plus ferait partir ce soleil au réseau). La raison est affichée sur la carte.
+
+- Un rouge **probable** sert seulement à garder l'énergie : il ne fait jamais charger au réseau et ne donne aucun prix.
+- La veille, Tarifs annonce la vraie couleur : rouge confirmé, le plan de la nuit le couvre comme d'habitude ; sinon tout revient à la normale.
+- Avec une version plus ancienne de Tarifs, rien ne change.
+
+### Prévision solaire mélangée à la moyenne récente
+
+En hiver, la prévision solaire, même corrigée par le niveau et les ombres, fait parfois moins bien que la simple moyenne des derniers jours. Le solaire utilisé vaut donc `w × prévision corrigée + (1 − w) × moyenne réelle des 7 derniers jours` (journées complètes, sans neige), réparti heure par heure selon la forme de la prévision. Le poids `w` est celui qui, sur les 14 derniers jours du journal, aurait donné la plus petite erreur moyenne, entre 0,3 et 1 ; 0,5 tant que moins de 7 jours sont mesurables. Pour les jours à venir, la prévision retenue est la médiane des 3 dernières lectures horaires : un pic isolé ne change pas le plan du soir. Pas de mélange pendant la neige ni quand la correction du solaire est coupée. La confiance et la marge automatique jugent la valeur mélangée. Attributs `blend_*` et `solar_days` de « Production solaire prévue ».
+
 Simulation sur les données réelles de mars à novembre 2026 (offre avec week-ends en heures creuses) : 30,65 € d'électricité achetée au lieu de 121,19 € avec la version précédente.
 
 ### SOC minimum et maximum (réserve)
@@ -110,12 +122,13 @@ Pendant la charge, la limite de soutirage vaut `puissance souscrite × (1 − ma
 | Puissance au tableau | Puissance appelée, avec la puissance souscrite, la marge et l'état des gros consommateurs en attributs |
 | Plan de la nuit | Charge, repos, non rentable, rien à couvrir, suspendu, données manquantes ; attributs `reason`, `hourly_plan`, `night_on_battery`, `night_floor_soc`, `tomorrow_need_kwh`, `wear`, `wear_source`, `day_start` et `days` |
 | Énergie à charger, SOC cible, Début de charge | Le plan de la nuit |
-| Consommation prévue, Besoin en heures pleines, Production solaire prévue | Les prévisions utilisées |
+| Consommation prévue, Besoin en heures pleines, Production solaire prévue | Les prévisions utilisées, sur les **prochaines heures pleines** (attributs `period_start`, `period_end`) : à 6 h, elles portent déjà sur le lendemain |
+| Production solaire prévue aujourd'hui / demain | Diagnostic, désactivés par défaut : jour civil, valeur utilisée par le plan, pour comparer au réel |
 | Gain prévu, Économies du mois | Ce que ça rapporte. Avec Zendure ≥ 1.7.0, les économies du mois retirent le coût réel de la recharge (réseau au prix de chaque minute, solaire au prix de revente) |
 | Coût de recharge du mois | Avec Zendure ≥ 1.7.0 : énergie réseau chargée × prix du moment, remis à zéro le 1er du mois ; kWh réseau et solaire et prix moyen en attributs |
 | Coût de l'énergie en stock | Avec Zendure ≥ 1.7.0 : ce qu'a coûté l'énergie dans la batterie (€/kWh), coût une fois rendu, part solaire. Information seulement : aucune décision n'en dépend |
 | Début de journée du plan, Heure de début de journée | Où commencent les cases « Plan du jour » et « Plan du lendemain » : fin des heures creuses (défaut), début des heures creuses, minuit ou heure fixe |
-| Rendement de la batterie, Fiabilité de la prévision | Diagnostic |
+| Rendement de la batterie, Fiabilité de la prévision | Diagnostic. Rendement : attributs `provisional` (mesure sur 1,5 à 3 fois la capacité chargée), `ac_rejected` (compteurs côté prise écartés), `cycles` (énergie déjà comptée, `missing_kwh` avant une mesure ordinaire). Fiabilité : `profile_source` (valeur saisie, moyenne de 3 à 6 jours, profil appris) |
 | Alerte puissance | Risque de dépasser la puissance souscrite |
 | Recalculer | Relance le calcul |
 
@@ -190,6 +203,10 @@ Le Chef d'orchestre compte les jours depuis la dernière charge complète de cha
 
 L'interrupteur général « Pilotage automatique » arrête tout. Sous lui, « Pilotage des batteries » et un « Pilotage du routeur » par routeur permettent de laisser une partie en autonome ; rallumé, l'interrupteur général retrouve ces choix.
 
+## Diagnostics
+
+Paramètres → Appareils et services → Chef d'orchestre → ⋮ → **Télécharger les diagnostics** : journal des prévisions (prévu et réel jour par jour), profil de consommation, niveau et ombres du solaire, mélange avec la moyenne récente, rendement, plan en cours et sources trouvées. De quoi juger le modèle sans lire `.storage`. Rien n'est envoyé : le fichier n'est créé que sur demande. Noms d'entités, identifiants d'appareils, service de notification et noms des consommateurs sont masqués, mais ce sont les données de votre maison : relisez le fichier avant de le partager.
+
 ## Notifications
 
 Choisissez un service `notify.*` et le niveau : plan du soir et alertes, alertes uniquement, ou aucune. Les messages suivent la langue de Home Assistant.
@@ -199,6 +216,7 @@ Choisissez un service `notify.*` et le niveau : plan du soir et alertes, alertes
 - Un jour spécial non confirmé (`jour_special_confirme: false`) est calculé avec le prix d'un jour normal, puis recalculé dès la confirmation (le plan est relancé toutes les 15 minutes).
 - Une couleur Tempo inconnue prend la couleur supposée dans les options (blanc par défaut), puis le plan est recalculé à l'annonce.
 - La consommation apprise ne tient pas encore compte de la température extérieure.
+- Les 3 premiers jours, la consommation vient de la valeur saisie à l'installation ; de 3 à 6 jours complets, de leur moyenne réelle (gros consommateurs exclus retirés) ; ensuite, du profil appris heure par heure.
 
 ## Interface pour les autres intégrations
 
@@ -219,7 +237,7 @@ Quand le pilotage est actif, il se déclare aussi auprès de ha-zendure-solarflo
 
 Le Chef d'orchestre ne lit les autres intégrations que par leurs contrats publics :
 
-- ha-tarifs-electricite (clés en français) : service `tarifs_electricite.previsions`, capteurs `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` ; `prix_revente` (≥ 1.2.0) s'il existe, 0 sinon ;
+- ha-tarifs-electricite (clés en français) : service `tarifs_electricite.previsions` (et son champ `couleurs_tempo` avec Tarifs ≥ 1.4.0), capteurs `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` ; `prix_revente` (≥ 1.2.0) s'il existe, 0 sinon ;
 - ha-zendure-solarflow-local (clés en anglais) : `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, et par batterie `min_soc` et `soc_set` (sans eux, la réserve est désactivée avec une alerte dans Réparations) ; en 1.6.0, `charge_power_limit`, `discharge_power_limit`, `excluded_power` et par batterie `calibrating`, détectés par leur présence ; compteurs `energy_charged`, `energy_discharged`, `energy_grid_input`, `energy_output_home` (rendement côté prise) ; en 1.7.0, `energy_charged_grid`, `energy_charged_solar`, `stored_energy_grid` (attribut `initial_share`), `stored_energy_solar` et `stored_solar_share`, facultatifs ;
 - Rentabilité solaire (domaine `solar_payback`), si elle est installée : `storage_cost` de chaque batterie (moyenne pondérée par l'attribut `usable_capacity`) ;
 - ha-routeur-f1atb ≥ 1.1.0 (domaine `f1atb_routeur`) : services `set_external_control` (clé `mode` seulement) et `set_mode` (avec `controller`) ; entités `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` (`load_power`, `on_slot_active`, `routing_power_threshold` lues si elles existent).

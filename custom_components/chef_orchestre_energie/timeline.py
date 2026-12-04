@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+
+RED = "rouge"
+RED_MAX_WORKDAYS = 2  # D4 (v1.4.8) : jour rouge dans les 2 jours ouvrés
 
 
 @dataclass
@@ -176,3 +179,38 @@ def in_window(when: datetime, window: tuple[int, int] | None) -> bool:
     if a == b:
         return True
     return a <= m < b if a < b else (m >= a or m < b)
+
+
+def parse_tempo_days(response: dict) -> dict[date, tuple[str | None, bool]]:
+    """D4 (v1.4.8) : couleurs Tempo des jours à venir (Tarifs ≥ 1.4.0, champ `couleurs_tempo`).
+
+    {jour: (couleur, confirmée)}. Vide avec un Tarifs plus ancien ou une offre non Tempo.
+    """
+    out: dict[date, tuple[str | None, bool]] = {}
+    for item in response.get("couleurs_tempo") or []:
+        try:
+            day = date.fromisoformat(str(item["date"])[:10])
+        except (KeyError, TypeError, ValueError):
+            continue
+        color = item.get("couleur")
+        out[day] = (str(color).lower() if color else None, bool(item.get("confirmee")))
+    return out
+
+
+def next_red_day(
+    today: date, days: dict[date, tuple[str | None, bool]], max_workdays: int = RED_MAX_WORKDAYS
+) -> tuple[date, bool] | None:
+    """Prochain jour rouge (confirmé ou probable) dans les `max_workdays` jours ouvrés qui
+    suivent aujourd'hui, et s'il est confirmé. Les rouges ne tombent qu'en semaine : un
+    vendredi, le lundi est à 1 jour ouvré (le week-end ne coupe pas la réserve)."""
+    workdays = 0
+    d = today
+    while True:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            workdays += 1
+        if workdays > max_workdays:
+            return None
+        color, confirmed = days.get(d, (None, False))
+        if color == RED:
+            return d, confirmed

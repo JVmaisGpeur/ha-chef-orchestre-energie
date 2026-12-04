@@ -31,18 +31,24 @@ from .const import (
 )
 from .consumption import WEEKDAY, day_type
 from .forecast import (
+    SMOOTH_READS,
+    Blend,
     Confidence,
     Journal,
     LevelNotice,
     Margin,
     battery_fills,
+    blend,
+    blend_weight,
     confidence,
     coverage,
     current_mask,
     level_factor,
     level_notice,
     margin,
+    recent_solar_mean,
     shaded_hours,
+    smoothed,
 )
 from .usage import (
     DONE,
@@ -127,12 +133,17 @@ class PrecisionMixin:
         self._weather_daily: dict[str, float] = {}  # jour → maximum annoncé
         self._production: tuple[bool, bool] = (False, False)
         self._snow_day: str | None = None
+        # v1.4.8 (D3) : poids du mélange, lectures du soir, solaire par jour civil
+        self.blend_info: Blend | None = None
+        self.solar_reads: dict[str, dict[str, float]] = {}
+        self.solar_days: dict[str, dict[str, float | None]] = {}
 
     def _precision_restore(self, data: dict) -> None:
         self.journal = Journal(data.get("journal"))
         self.snow = SnowTracker.load(data.get("snow"))
         self.camera_zones = [z for z in (Zone.load(d) for d in data.get("camera_zones") or []) if z]
         self.usages = Usages(data.get("usages"))
+        self.solar_reads = {k: dict(v) for k, v in (data.get("solar_reads") or {}).items() if isinstance(v, dict)}
 
     def _precision_dump(self) -> dict:
         return {
@@ -140,6 +151,7 @@ class PrecisionMixin:
             "snow": self.snow.dump(),
             "camera_zones": [z.dump() for z in self.camera_zones],
             "usages": self.usages.dump(),
+            "solar_reads": self.solar_reads,
         }
 
     # -------------------------------------------------------------- solaire (Q4, Q5)
@@ -158,6 +170,55 @@ class PrecisionMixin:
                 self.snow.state, self.snow.morning_only, lt.hour, self._weather_daily.get(lt.date().isoformat())
             )
         return level * shade * share
+
+    def _blend_solar(self, periods, now: datetime) -> dict[date, float]:
+        """D3 (v1.4.8) : facteur à appliquer au solaire corrigé de chaque jour civil.
+
+        Jours à venir : médiane des 3 dernières lectures horaires de la prévision (un pic
+        isolé ne change pas le plan du soir). Puis mélange avec la moyenne réelle récente,
+        avec le poids mesuré sur le journal. Pas de mélange pendant la neige ni sans
+        correction du solaire. Le total du jour est réparti selon la forme de la prévision.
+        """
+        today = dt_util.as_local(now).date()
+        raw: dict[date, float] = defaultdict(float)
+        corr: dict[date, float] = defaultdict(float)
+        for s, _e, kwh in periods:
+            d = dt_util.as_local(s).date()
+            raw[d] += kwh
+            corr[d] += kwh * self.solar_step_factor(s)
+        self.blend_info = blend_weight(self.journal, today)
+        hour_key = dt_util.as_local(now).replace(minute=0, second=0, microsecond=0).isoformat()
+        use_mean = bool(self.cfg[CONF_SOLAR_CORRECTION]) and not (self.snow_enabled and self.snow.active)
+        factors: dict[date, float] = {}
+        days: dict[str, dict[str, float | None]] = {}
+        for d in sorted(raw):
+            if d < today:
+                continue
+            smooth = 1.0
+            if d > today and raw[d] > 0:
+                reads = self.solar_reads.setdefault(d.isoformat(), {})
+                reads[hour_key] = round(raw[d], 3)
+                for k in sorted(reads)[:-SMOOTH_READS]:
+                    del reads[k]
+                med = smoothed([reads[k] for k in sorted(reads)])
+                smooth = med / raw[d] if med is not None else 1.0
+            corrected = corr[d] * smooth
+            mean = recent_solar_mean(self.journal, d) if use_mean else None
+            used = blend(corrected, mean, self.blend_info.weight)
+            if corr[d] > 0.05:
+                factors[d] = used / corr[d]
+            else:  # prévision nulle : rien à répartir heure par heure
+                used = corr[d]
+                factors[d] = 1.0
+            days[d.isoformat()] = {
+                "raw": round(raw[d], 2),
+                "corrected": round(corrected, 2),
+                "mean": None if mean is None else round(mean, 2),
+                "used": round(used, 2),
+            }
+        self.solar_reads = {k: v for k, v in self.solar_reads.items() if k > today.isoformat()}
+        self.solar_days = days
+        return factors
 
     # -------------------------------------------------------------- journal (Q1) et marge (Q3)
     @staticmethod
@@ -272,15 +333,19 @@ class PrecisionMixin:
             if lt.date() == tomorrow:
                 raw[lt.hour] += kwh
         hp_hours = sorted({dt_util.as_local(st.start).hour for st in day_steps if not st.off_peak})
+        # v1.4.8 (D3) : prévision corrigée (lissée) et valeur mélangée, gardées toutes deux
+        info = self.solar_days.get(tomorrow.isoformat()) or {}
+        used = sum(st.solar_kwh for st in day_steps)
         self.journal.record_forecast(
             tomorrow,
             day_type=day_type(tomorrow),
             consumption=sum(st.consumption_kwh for st in day_steps),
-            solar=sum(st.solar_kwh for st in day_steps),
+            solar=info["corrected"] if info.get("corrected") is not None else used,
             solar_raw=sum(raw),
             solar_hours_raw=raw,
             need=sum(max(0.0, st.consumption_kwh - st.solar_kwh) for st in day_steps if not st.off_peak),
             hp_hours=hp_hours,
+            solar_blend=info.get("used"),
         )
 
     def _precision_learn(self, consumption: dict[datetime, float], solar: dict[datetime, float] | None, end: datetime) -> None:
@@ -297,6 +362,13 @@ class PrecisionMixin:
         )
         cons_days = _hours_by_day(consumption)
         sol_days = _hours_by_day(solar) if solar is not None else {}
+        # D6 (v1.4.8) : réel relu dans les statistiques pour les journées migrées
+        for key in sorted(self.journal.rebuild):
+            d = date.fromisoformat(key)
+            if d in cons_days:
+                self.journal.rebuild_day(
+                    d, consumption_hours=cons_days[d], solar_hours=sol_days.get(d) if solar is not None else None
+                )
         for key, rec in list(self.journal.days.items()):
             d = date.fromisoformat(key)
             if rec.closed or d >= today:
@@ -368,6 +440,13 @@ class PrecisionMixin:
             "shaded_hours": [{"start": a, "end": b, "loss": c} for a, b, c in shaded_hours(self.shade_mask)],
             "level_notice": bool(n and n.show),
             "level_alert": bool(n and n.alert),
+            # v1.4.8 (D3) : mélange avec la moyenne récente
+            "blend_weight": None if self.blend_info is None else self.blend_info.weight,
+            "blend_learning": None if self.blend_info is None else self.blend_info.learning,
+            "blend_days": None if self.blend_info is None else self.blend_info.days,
+            "blend_error_forecast": None if self.blend_info is None else self.blend_info.error_forecast,
+            "blend_error_mean": None if self.blend_info is None else self.blend_info.error_mean,
+            "solar_days": self.solar_days,
         }
 
     def confidence_attributes(self) -> dict[str, Any]:

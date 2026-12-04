@@ -8,12 +8,17 @@ Module de calcul pur (sans Home Assistant), testé à part.
 - Q3 : marge de prudence (kWh) = erreur que N jours sur 100 n'ont pas dépassée, N calculé
   chaque soir d'après le coût d'un manque et le coût d'un surplus.
 - Q4 : niveau du solaire (réel ÷ prévu) et masque d'ombre heure par heure.
+- D3 (v1.4.8) : prévision solaire mélangée à la moyenne réelle des derniers jours, avec un
+  poids mesuré sur le journal ; lecture du soir lissée (médiane des 3 dernières lectures).
+- D6 (v1.4.8) : le journal est migré version par version ; ce qui se relit dans les
+  statistiques (réel heure par heure) est reconstruit au lieu d'être perdu.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from statistics import median
 
 JOURNAL_DAYS = 400
 JOURNAL_VERSION = 2  # v1.4.4 : consommations et heures corrigées
@@ -44,6 +49,15 @@ SHADE_MIN_DAYS = 10
 SHADE_MIN_HOUR_SHARE = 0.05  # heures où l'on attend moins de 5 % de la puissance crête : ignorées
 SHADE_SHOW = 0.20  # ligne « Ombres apprises » quand une heure perd plus de 20 %
 
+# D3 (v1.4.8) : mélange avec la moyenne récente
+BLEND_MEAN_DAYS = 7  # moyenne réelle des 7 derniers jours comparables
+BLEND_MEAN_MIN = 3  # au moins 3 jours pour faire une moyenne
+BLEND_ERROR_DAYS = 14  # poids mesuré sur les 14 derniers jours
+BLEND_LEARN_DAYS = 7  # en deçà : apprentissage, poids fixe
+BLEND_W_MIN, BLEND_W_LEARNING = 0.3, 0.5
+BLEND_W_STEP = 0.05
+SMOOTH_READS = 3  # médiane des 3 dernières lectures de la prévision
+
 
 def season(d: date) -> str:
     return "winter" if d.month in (11, 12, 1, 2, 3) else "summer"
@@ -73,6 +87,7 @@ class DayRecord:
     hp_hours: list[int] | None = None  # heures pleines de la journée
     consumption_real: float | None = None
     solar_real: float | None = None
+    solar_blend: float | None = None  # v1.4.8 (D3) : valeur mélangée utilisée par le plan
     solar_hours_real: list[float] | None = None
     need_real: float | None = None
     snow: bool = False
@@ -115,13 +130,13 @@ class Journal:
         self.levels: dict[str, float] = dict(data.get("levels") or {})  # jour → niveau du solaire
         self.notice_dismissed: float | None = data.get("notice_dismissed")
         self.peak_kwh: float = float(data.get("peak_kwh") or 0.0)
-        if data and int(data.get("version") or 1) < JOURNAL_VERSION:
-            # v1.4.4 : prévisions de consommation fausses et heures réelles décalées ; les
-            # totaux solaires de la journée, justes, sont gardés pour le niveau
-            for rec in self.days.values():
-                rec.consumption_prev = rec.need_prev = rec.need_real = None
-                rec.solar_hours_real = None
-            self.masks = {}
+        # D6 (v1.4.8) : journées dont le réel est à relire dans les statistiques
+        self.rebuild: set[str] = {k for k in data.get("rebuild") or [] if k in self.days}
+        self.migrated: list[str] = []  # migrations faites à ce chargement (diagnostics)
+        version = int(data.get("version") or 1) if data else JOURNAL_VERSION
+        for v in range(version, JOURNAL_VERSION):
+            MIGRATIONS[v](self)
+            self.migrated.append(f"{v}->{v + 1}")
 
     def dump(self) -> dict:
         return {
@@ -131,6 +146,7 @@ class Journal:
             "levels": dict(sorted(self.levels.items())[-60:]),
             "notice_dismissed": self.notice_dismissed,
             "peak_kwh": round(self.peak_kwh, 3),
+            "rebuild": sorted(self.rebuild),
         }
 
     def _trim(self) -> None:
@@ -148,6 +164,7 @@ class Journal:
         solar_hours_raw: list[float],
         need: float,
         hp_hours: list[int],
+        solar_blend: float | None = None,
     ) -> None:
         """Le soir : la prévision de la journée suivante (la dernière du soir l'emporte)."""
         key = day.isoformat()
@@ -158,6 +175,7 @@ class Journal:
         rec.consumption_prev = round(consumption, 3)
         rec.solar_prev = round(solar, 3)
         rec.solar_raw = round(solar_raw, 3)
+        rec.solar_blend = None if solar_blend is None else round(solar_blend, 3)
         rec.solar_hours_raw = [round(v, 3) for v in solar_hours_raw]
         rec.need_prev = round(need, 3)
         rec.hp_hours = list(hp_hours)
@@ -192,6 +210,24 @@ class Journal:
         rec.closed = True
         return rec
 
+    def rebuild_day(self, day: date, *, consumption_hours: list[float] | None, solar_hours: list[float] | None) -> bool:
+        """D6 : relit le réel d'une journée fermée dans les statistiques. True si c'est fait."""
+        key = day.isoformat()
+        rec = self.days.get(key)
+        if rec is None:
+            self.rebuild.discard(key)
+            return False
+        if consumption_hours is None or len(consumption_hours) < 23:
+            return False
+        sol = solar_hours if solar_hours is not None else [0.0] * len(consumption_hours)
+        rec.consumption_real = round(sum(consumption_hours), 3)
+        if solar_hours is not None:
+            rec.solar_real = round(sum(solar_hours), 3)
+            rec.solar_hours_real = [round(v, 3) for v in solar_hours]
+        rec.need_real = round(need_from_hours(consumption_hours, sol, rec.hp_hours or []), 3)
+        self.rebuild.discard(key)
+        return True
+
     # -------------------------------------------------------------- erreurs
     def comparable(self, for_day: date, n: int = COMPARABLE_DAYS) -> list[DayRecord]:
         s = season(for_day)
@@ -201,6 +237,90 @@ class Journal:
 
     def need_errors(self, for_day: date) -> list[float]:
         return [r.need_error for r in self.comparable(for_day) if r.need_error is not None]
+
+
+def _migrate_1_to_2(journal: Journal) -> None:
+    """v1.4.4 : prévisions de consommation fausses (heures décalées d'une heure).
+
+    Les prévisions passées ne se refont pas : effacées. Le réel heure par heure se relit
+    dans les statistiques : journées marquées « à reconstruire » (D6, v1.4.8) au lieu
+    d'être perdues. Les totaux solaires de la journée, justes, restent pour le niveau.
+    """
+    for key, rec in journal.days.items():
+        rec.consumption_prev = rec.need_prev = None
+        if rec.closed:
+            rec.need_real = None
+            rec.solar_hours_real = None
+            journal.rebuild.add(key)
+    journal.masks = {}  # recalculés à partir des heures reconstruites
+
+
+# Une fonction par version : MIGRATIONS[v] fait passer le journal de v à v + 1
+MIGRATIONS = {1: _migrate_1_to_2}
+
+
+# ------------------------------------------------------------------ D3 : solaire mélangé
+def _solar_known(rec: DayRecord) -> bool:
+    return rec.closed and not rec.snow and rec.solar_real is not None
+
+
+def recent_solar_mean(journal: Journal, for_day: date, n: int = BLEND_MEAN_DAYS) -> float | None:
+    """Production réelle moyenne des n derniers jours comparables avant `for_day`
+    (journées complètes, sans neige). None : moins de 3 jours."""
+    vals = [r.solar_real for k, r in sorted(journal.days.items()) if k < for_day.isoformat() and _solar_known(r)][-n:]
+    if len(vals) < BLEND_MEAN_MIN:
+        return None
+    return sum(vals) / len(vals)
+
+
+@dataclass
+class Blend:
+    weight: float  # part de la prévision corrigée (0,3 à 1)
+    days: int  # jours qui ont servi à mesurer le poids
+    learning: bool
+    error_forecast: float | None  # erreur moyenne de la prévision corrigée (kWh)
+    error_mean: float | None  # erreur moyenne de la moyenne récente (kWh)
+
+
+def blend_weight(journal: Journal, for_day: date) -> Blend:
+    """Poids de la prévision : celui qui, sur les 14 derniers jours, aurait donné la plus
+    petite erreur moyenne, entre 0,3 et 1 (à égalité, la prévision l'emporte).
+    Moins de 7 jours mesurables : 0,5 (apprentissage)."""
+    pairs: list[tuple[float, float, float]] = []
+    for k, r in sorted(journal.days.items()):
+        if k >= for_day.isoformat() or not _solar_known(r) or r.solar_prev is None:
+            continue
+        naive = recent_solar_mean(journal, date.fromisoformat(k))
+        if naive is not None:
+            pairs.append((r.solar_prev, naive, r.solar_real))
+    pairs = pairs[-BLEND_ERROR_DAYS:]
+    if len(pairs) < BLEND_LEARN_DAYS:
+        return Blend(BLEND_W_LEARNING, len(pairs), True, None, None)
+
+    def mae(w: float) -> float:
+        return sum(abs(w * f + (1 - w) * m - r) for f, m, r in pairs) / len(pairs)
+
+    best_w, best = 1.0, mae(1.0)
+    steps = round((1.0 - BLEND_W_MIN) / BLEND_W_STEP)
+    for i in range(1, steps + 1):
+        w = round(1.0 - i * BLEND_W_STEP, 2)
+        e = mae(w)
+        if e < best - 1e-9:
+            best_w, best = w, e
+    return Blend(best_w, len(pairs), False, round(mae(1.0), 2), round(mae(0.0), 2))
+
+
+def blend(corrected: float, mean: float | None, weight: float) -> float:
+    """Solaire utilisé = w × prévision corrigée + (1 − w) × moyenne réelle récente."""
+    if mean is None:
+        return corrected
+    return weight * corrected + (1 - weight) * mean
+
+
+def smoothed(reads: list[float]) -> float | None:
+    """Médiane des 3 dernières lectures : un pic isolé ne change pas la décision."""
+    last = [v for v in reads if v is not None][-SMOOTH_READS:]
+    return median(last) if last else None
 
 
 # ------------------------------------------------------------------ Q2 : confiance
@@ -225,7 +345,9 @@ def confidence(journal: Journal, for_day: date) -> Confidence:
     mean_need = sum(r.need_real for r in recs) / n
     ce = [abs(r.consumption_real - r.consumption_prev) for r in recs
           if r.consumption_real is not None and r.consumption_prev is not None]
-    se = [abs(r.solar_real - r.solar_prev) for r in recs if r.solar_real is not None and r.solar_prev is not None]
+    # v1.4.8 (D3) : la confiance juge la valeur que le plan a vraiment utilisée
+    se = [abs(r.solar_real - (r.solar_blend if r.solar_blend is not None else r.solar_prev)) for r in recs
+          if r.solar_real is not None and (r.solar_blend is not None or r.solar_prev is not None)]
     share = e90 / mean_need if mean_need > 0 else 0.0
     if e90 < RELIABLE_KWH or share < RELIABLE_SHARE:
         note = NOTE_RELIABLE

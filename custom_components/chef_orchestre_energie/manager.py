@@ -114,13 +114,15 @@ from .const import (
 from .consumption import (
     ConsumptionProfile,
     ac_efficiency,
-    cycle_efficiency,
+    cycle_measure,
+    cycle_thresholds,
     hourly_changes,
     house_balance,
     measured_efficiency,
     within_efficiency_bounds,
 )
 from .costs import ChargeCost, StockCost, value_slices, weighted_wear
+from .forecast import recent_solar_mean
 from .days import DAY_STARTS, DEFAULT_DAY_START, DEFAULT_DAY_TIME
 from .fullcharge import (
     ACTION_NOW,
@@ -164,6 +166,8 @@ from .planner import (
     Settings,
     Step,
     compute_plan_with_reserve,
+    peak_need,
+    red_hold_floors,
     reserve_at,
     daylight_overflow,
     import_limit_w,
@@ -173,7 +177,10 @@ from .planner import (
 from .precision import PrecisionMixin
 from .soc_keeper import VERSION as KEEPER_VERSION, SocKeeper, Target
 from .timeline import (
+    RED,
     at,
+    next_red_day,
+    parse_tempo_days,
     fill_unknown_prices,
     in_window,
     parse_segments,
@@ -223,6 +230,8 @@ class Orchestrator(PrecisionMixin):
         self.measured_raw: float | None = None
         self.efficiency_basis = "none"
         self.cycle_info: dict[str, Any] | None = None  # F2 (v1.4.1)
+        self.efficiency_provisional = False  # D7 (v1.4.8)
+        self.red_info: dict[str, Any] | None = None  # D4 (v1.4.8)
         self.solar_factor = 1.0
         self.dropped_hours = 0  # v1.4.4 : heures sans tous les compteurs, écartées du profil
         self.solar_history: dict[str, float] = {}
@@ -723,6 +732,15 @@ class Orchestrator(PrecisionMixin):
         seen = set(self.cfg.get("routers_seen") or [])
         new = [name for dev, name in src.router_devices(self.hass) if dev not in configured and dev not in seen]
         self._issue("router_found", bool(new), "router_found", {"routers": ", ".join(new)})
+        # D5 (v1.4.8) : un chauffe-eau que les batteries n'alimentent pas doit être retiré du
+        # besoin ; sans ligne de consommateur avec son compteur, son énergie y reste comptée
+        loads = self.cfg.get(CONF_LOADS) or []
+        counted = []
+        for r in self.routers:
+            lines = [l for l in loads if l.get(LOAD_ROUTER) == r["device_id"]]
+            if not lines or any(not l.get(LOAD_BATTERY, True) and not l.get(LOAD_ENERGY_SENSOR) for l in lines):
+                counted.append(r.get("name") or src.device_name(self.hass, r["device_id"]))
+        self._issue("router_energy_counted", bool(counted), "router_energy_counted", {"routers": ", ".join(counted)})
 
     async def _async_init_full_charge(self) -> None:
         """Point de départ du compteur : dernière charge à 100 % de l'historique, sinon aujourd'hui."""
@@ -902,6 +920,9 @@ class Orchestrator(PrecisionMixin):
             return plan
         # v1.4.2 : niveau × ombres apprises de l'heure × part comptée pendant la neige (Q4, Q5)
         solar = [v * self.solar_step_factor(t) for v, t in zip(spread(periods, starts, STEP), starts)]
+        # v1.4.8 (D3) : lecture lissée et mélange avec la moyenne réelle récente, jour par jour
+        factors = self._blend_solar(periods, now)
+        solar = [v * factors.get(dt_util.as_local(t).date(), 1.0) for v, t in zip(solar, starts)]
         self._remember_solar(periods)
 
         battery = self._battery()
@@ -944,6 +965,7 @@ class Orchestrator(PrecisionMixin):
         # v1.4.2 : journal du soir (Q1) et marge automatique du jour visé (Q3)
         prudence = self._precision_plan_inputs(steps, battery, now, periods)
         self._apply_usages(steps, battery, now, prudence)  # v1.4.5 (U2) : « Je cuisine »
+        red_hold = self._red_hold(steps, resp or {}, battery, prudence, now)  # v1.4.8 (D4)
         settings = Settings(
             efficiency=self.efficiency_used,
             wear_eur_kwh=self._wear(),
@@ -956,6 +978,7 @@ class Orchestrator(PrecisionMixin):
             night_on_battery=p1_wanted and read,
             night_reserve_kwh=float(self.cfg.get(CONF_NIGHT_RESERVE, DEFAULTS[CONF_NIGHT_RESERVE])),
             charge_timing=self.cfg.get(CONF_CHARGE_TIMING, DEFAULTS[CONF_CHARGE_TIMING]),
+            red_hold=red_hold,
         )
         override = None
         if self.override:
@@ -977,9 +1000,53 @@ class Orchestrator(PrecisionMixin):
             self.missing.append("off_peak_price")
         if p1_wanted and (not read or plan.state == PLAN_MISSING_DATA):
             plan.night_on_battery = "unavailable"
+        if self.red_info and plan.state != PLAN_MISSING_DATA:
+            plan.red_day = self.red_info["day"]
+            plan.red_confirmed = self.red_info["confirmed"]
+            plan.red_keep_kwh = self.red_info["keep_kwh"]
         if not self.auto_control:
             plan.state = PLAN_SUSPENDED
         return plan
+
+    def _red_hold(self, steps: list[Step], resp: dict, battery: Battery, margin: float, now: datetime) -> list[float | None] | None:
+        """D4 (v1.4.8) : énergie gardée pour un jour rouge (confirmé ou probable) dans les
+        2 jours ouvrés. Les couleurs viennent de Tarifs ≥ 1.4.0 (`couleurs_tempo`) ; sans
+        elles, rien ne change. Un rouge probable ne donne jamais de prix : il sert seulement
+        à garder l'énergie des batteries, jamais à charger au réseau."""
+        self.red_info = None
+        days = parse_tempo_days(resp)
+        if not days or not steps:
+            return None
+        today = dt_util.as_local(now).date()
+        found = next_red_day(today, days)
+        if found is None:
+            return None
+        red, confirmed = found
+        local_days = [dt_util.as_local(st.start).date() for st in steps]
+        end = next((k for k, d in enumerate(local_days) if d >= red), len(steps))
+        eff = self.efficiency_used
+        need = None
+        first_hp = next((k for k in range(end, len(steps)) if local_days[k] == red and not steps[k].off_peak), None)
+        last_red = max((k for k, d in enumerate(local_days) if d == red), default=None)
+        if first_hp is not None and last_red is not None and last_red == len(steps) - 1:
+            first_hp = None  # journée rouge coupée par l'horizon : estimation ci-dessous
+        if first_hp is not None:
+            need = peak_need(steps, first_hp, Settings(efficiency=eff), battery.range_kwh, battery.max_discharge_w)
+        if need is None:
+            # Au-delà des prévisions : consommation apprise des heures pleines Tempo (6 h - 22 h)
+            # moins la production moyenne récente, côté batterie
+            tz = dt_util.get_default_time_zone()
+            start = datetime(red.year, red.month, red.day, tzinfo=tz)
+            cons = sum(self.profile.hour_kwh(start + timedelta(hours=h)) for h in range(6, 22))
+            sol = recent_solar_mean(self.journal, today) or 0.0
+            need = max(0.0, cons - sol) / max(eff, 0.3) ** 0.5
+        keep = min(need * (1 + margin), battery.range_kwh)
+        eligible = [
+            not st.off_peak and d < red and days.get(d, (None, False))[0] != RED
+            for st, d in zip(steps, local_days)
+        ]
+        self.red_info = {"day": red.isoformat(), "confirmed": confirmed, "keep_kwh": round(keep, 2)}
+        return red_hold_floors(steps, eligible, end, keep, eff, battery.range_kwh)
 
     def _soc_targets(self) -> list[Target]:
         out: list[Target] = []
@@ -1187,14 +1254,16 @@ class Orchestrator(PrecisionMixin):
             self.efficiency_basis = "pack"
         self.measured_raw = measured
         self.cycle_info = None
+        self.efficiency_provisional = False
         if measured is None or not within_efficiency_bounds(measured):
             # F2 (v1.4.1) : compteurs côté prise identiques à ceux du pack, ou absents :
             # rendement sur 90 jours, corrigé de la variation du stock
             cycles = await self._async_cycle_efficiency(counters, end)
+            self.cycle_info = cycles  # D7 (v1.4.8) : énergie comptée, même sans mesure
             if cycles is not None and within_efficiency_bounds(cycles["efficiency"]):
                 measured = cycles["efficiency"]
                 self.efficiency_basis = "cycles"
-                self.cycle_info = cycles
+                self.efficiency_provisional = bool(cycles.get("provisional"))
             else:
                 if measured is not None:
                     _LOGGER.info(
@@ -2002,11 +2071,14 @@ class Orchestrator(PrecisionMixin):
 
         charged, delivered = total(ids_in), total(ids_out)
         stock_change = (socs[t1] - socs[t0]) / 100 * capacity
-        eta = cycle_efficiency(charged, delivered, stock_change, capacity)
-        if eta is None:
-            return None
+        # D7 (v1.4.8) : mesure provisoire dès 1,5 cycle, ordinaire dès 3 cycles
+        eta, provisional = cycle_measure(charged, delivered, stock_change, capacity)
+        _first, full = cycle_thresholds(capacity)
         return {
             "efficiency": eta,
+            "provisional": provisional,
+            "reliable_kwh": round(full, 1),
+            "missing_kwh": round(max(0.0, full - charged), 1),
             "since": t0.isoformat(),
             "charged_kwh": round(charged, 1),
             "delivered_kwh": round(delivered, 1),

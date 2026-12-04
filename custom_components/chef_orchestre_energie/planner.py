@@ -123,6 +123,9 @@ class Settings:
     night_on_battery: bool = False
     night_reserve_kwh: float = 2.0  # réserve en plus du besoin des prochaines heures pleines
     charge_timing: str = CHARGE_LATE  # v1.4.6 (C8) : « spread » = étalée dès le début des heures creuses
+    # v1.4.8 (D4) : énergie (kWh au-dessus du SOC min) gardée à chaque pas d'heures pleines
+    # pour un jour rouge proche ; None : pas de réserve sur ce pas
+    red_hold: list[float | None] | None = None
 
 
 @dataclass
@@ -181,6 +184,10 @@ class Plan:
     night_floor_soc: float | None = None  # plancher au début des prochaines heures creuses
     next_peak_need_kwh: float | None = None  # besoin des prochaines heures pleines (côté batterie)
     next_peak_overflow_kwh: float | None = None  # surplus solaire qui ne rentrera pas dans la batterie
+    # v1.4.8 (D4) : énergie gardée pour un jour rouge proche
+    red_day: str | None = None  # AAAA-MM-JJ
+    red_confirmed: bool | None = None
+    red_keep_kwh: float | None = None
     steps: list[StepPlan] = field(default_factory=list)
 
     def step_at(self, when: datetime) -> StepPlan | None:
@@ -285,6 +292,28 @@ def night_floors(
     return floors
 
 
+def red_hold_floors(
+    steps: list[Step], eligible: list[bool], end: int, keep_kwh: float, efficiency: float, e_range: float
+) -> list[float | None]:
+    """D4 (v1.4.8) : énergie à garder à chaque pas pour arriver au jour rouge avec `keep_kwh`.
+
+    `end` : premier pas du jour rouge (ou len(steps) s'il est au-delà des prévisions).
+    Comme pour la nuit sur batterie, le surplus solaire prévu d'ici là, qui rechargera la
+    batterie, est retiré : garder plus ferait déborder le soleil vers le réseau. Seuls les
+    pas `eligible` (heures pleines d'un jour qui n'est pas rouge) reçoivent un plancher.
+    """
+    eta = math.sqrt(min(max(efficiency, 0.3), 1.0))
+    out: list[float | None] = [None] * len(steps)
+    keep = min(max(0.0, keep_kwh), e_range)
+    for k in range(min(end, len(steps)) - 1, -1, -1):
+        if eligible[k] and keep > 0:
+            out[k] = round(keep, 4)
+        net = steps[k].consumption_kwh - steps[k].solar_kwh
+        if net < 0:
+            keep = max(0.0, keep + net * eta)
+    return out
+
+
 def charge_cost(price_hc: float, s: Settings) -> float:
     """Coût d'un kWh restitué par la batterie après une charge au prix HC."""
     eff = min(max(s.efficiency, 0.3), 1.0)
@@ -300,6 +329,7 @@ def _simulate(
     s: Settings,
     b: Battery,
     step_h: float,
+    floor: list[float | None] | None = None,
 ) -> tuple[float, float]:
     """Simule la batterie sur les pas `idx`.
 
@@ -320,6 +350,8 @@ def _simulate(
         elif profitable[k] and net > 0:
             need = net * (1 + s.safety_margin)
             delivered = min(need, max_out)
+            if floor is not None and floor[k] is not None:  # D4 : énergie gardée
+                delivered = min(delivered, max(0.0, e - floor[k]) * eta)
             e -= delivered / eta
         lowest = min(lowest, e)
     return lowest, e
@@ -393,7 +425,8 @@ def compute_plan(
     plan.solar_kwh = sum(steps[k].solar_kwh for k in range(cs, ce))
 
     # Énergie en batterie au début de la fenêtre (ce soir elle sert encore).
-    _, e_ws = _simulate(steps, range(0, ws), b.energy_kwh, e_range, any_peak, s, b, step_h)
+    hold = s.red_hold if s.red_hold is not None and len(s.red_hold) == len(steps) else None
+    _, e_ws = _simulate(steps, range(0, ws), b.energy_kwh, e_range, any_peak, s, b, step_h, hold)
     e_ws = max(0.0, e_ws)
     # Pendant la fenêtre, la batterie ne décharge pas mais stocke le solaire.
     no_discharge = [False] * len(steps)
@@ -463,7 +496,7 @@ def compute_plan(
         plan.next_peak_need_kwh = peak_need(steps, cs, s, e_range, b.max_discharge_w)
         if floors[ws] is not None:
             plan.night_floor_soc = round(b.soc_min + floors[ws] / b.capacity_kwh * 100, 1)
-    plan.steps = _build_steps(plan, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, floors)
+    plan.steps = _build_steps(plan, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, floors, hold)
     if floors is not None:
         active = any(sp.mode == MODE_SMART and sp.floor_soc is not None for sp in plan.steps)
         plan.night_on_battery = "active" if active else "kept"
@@ -471,7 +504,7 @@ def compute_plan(
     # v1.4.4 : le gain est celui de la RECHARGE, comparé au même plan sans elle
     if plan.state == PLAN_CHARGE:
         without = replace(plan, state=PLAN_IDLE, target_soc=None, charge_start=None)
-        base = _build_steps(without, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, None)
+        base = _build_steps(without, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, None, hold)
         plan.forecast_gain_eur = _forecast_gain(plan, base, price_hc, s, b)
     return plan
 
@@ -550,7 +583,7 @@ def _schedule_charge(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h:
     plan.charge_start = steps[k].start
 
 
-def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floors=None) -> list[StepPlan]:
+def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floors=None, hold=None) -> list[StepPlan]:
     eta = math.sqrt(min(max(s.efficiency, 0.3), 1.0))
     e_range = b.range_kwh
     # Énergie au-dessus du SOC minimum ; négative si la batterie est déjà en dessous
@@ -596,6 +629,10 @@ def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floor
         )
         if floor is not None and e > floor + 1e-6:
             mode = MODE_SMART
+        # D4 (v1.4.8) : heures pleines avant un jour rouge, la batterie garde son énergie
+        # (en heures creuses, seulement s'il y a déjà un plancher de nuit sur batterie)
+        if hold is not None and hold[k] is not None and mode != MODE_GRID_CHARGE and (not st.off_peak or floor is not None):
+            floor = hold[k] if floor is None else max(floor, hold[k])
         # SOC simulé
         if charge > 0:
             e = min(e + charge * eta, e_range)

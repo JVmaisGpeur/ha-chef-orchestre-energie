@@ -150,6 +150,17 @@ async def test_assistant_et_chargement(hass: HomeAssistant) -> None:
     disponibles = [e for e in ents.values() if (s := hass.states.get(e)) and s.state != "unavailable"]
     assert disponibles, "aucune entité disponible"
 
+    # v1.4.8 (D1) : diagnostics sur le vrai Chef, sérialisables, sans nom d'entité ni identifiant
+    import json
+
+    from custom_components.chef_orchestre_energie.diagnostics import async_get_config_entry_diagnostics
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    texte = json.dumps(diag)
+    assert {"journal", "consumption_profile", "solar", "efficiency", "plan", "sources"} <= set(diag)
+    assert diag["version"] == "1.4.8" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
+    assert dev not in texte and "batterie_test" not in texte and "puissance_tableau" not in texte
+
     # Une seule installation
     r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert r["type"] is FlowResultType.ABORT

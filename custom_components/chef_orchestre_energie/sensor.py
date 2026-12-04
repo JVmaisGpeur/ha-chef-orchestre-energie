@@ -117,7 +117,42 @@ SENSORS: tuple[ChefSensorDescription, ...] = (
         suggested_display_precision=0,
         value_fn=lambda o, p: None if o.confidence_info is None else o.confidence_info.percent,
     ),
+    # v1.4.8 (D2) : production prévue par jour civil, pour comparer au réel
+    ChefSensorDescription(
+        key="solar_today",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda o, p: _solar_day(o, 0),
+        **KWH,
+    ),
+    ChefSensorDescription(
+        key="solar_tomorrow",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda o, p: _solar_day(o, 1),
+        **KWH,
+    ),
 )
+
+
+def _solar_day(o: Orchestrator, offset: int) -> float | None:
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    day = (dt_util.now() + timedelta(days=offset)).date().isoformat()
+    info = o.solar_days.get(day)
+    return None if not info else info.get("used")
+
+
+def _period(plan: Plan | None) -> dict[str, Any]:
+    """D2 (v1.4.8) : période couverte par les prévisions du plan (prochaines heures pleines)."""
+    if plan is None:
+        return {"period_start": None, "period_end": None}
+    return {
+        "period_start": plan.window_end.isoformat() if plan.window_end else None,
+        "period_end": plan.cover_end.isoformat() if plan.cover_end else None,
+    }
 
 
 # v1.4.0 (C1, C2) : créés seulement avec les capteurs de provenance de Zendure ≥ 1.7.0
@@ -176,7 +211,7 @@ async def async_setup_entry(
 
 class ChefSensor(ChefEntity, SensorEntity):
     entity_description: ChefSensorDescription
-    _unrecorded_attributes = frozenset({"hourly_plan", "days"})
+    _unrecorded_attributes = frozenset({"hourly_plan", "days", "solar_days"})
 
     def __init__(self, orch: Orchestrator, description: ChefSensorDescription) -> None:
         super().__init__(orch, description.key)
@@ -243,6 +278,10 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "night_floor_soc": plan.night_floor_soc,
                 "tomorrow_need_kwh": None if plan.next_peak_need_kwh is None else round(plan.next_peak_need_kwh, 2),
                 "tomorrow_overflow_kwh": plan.next_peak_overflow_kwh,
+                # v1.4.8 (D4) : énergie gardée pour un jour rouge proche
+                "red_day": plan.red_day,
+                "red_confirmed": plan.red_confirmed,
+                "red_keep_kwh": plan.red_keep_kwh,
                 # v1.4.2 : marge automatique (Q3), confiance (Q2), neige (Q5)
                 **self.orch.precision_attributes(),
                 **self.orch.usage_attributes(),  # v1.4.5 (U2)
@@ -288,6 +327,9 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "charge_efficiency": o.eta_charge,
                 "discharge_efficiency": o.eta_discharge,
                 "measured_raw": o.measured_raw,
+                # v1.4.8 (D7) : compteurs côté prise écartés (identiques au pack, hors bornes)
+                "ac_rejected": o.measured_raw is not None and not (0.60 <= o.measured_raw <= 0.95),
+                "provisional": o.efficiency_provisional,
                 "configured": round(o.efficiency, 3),
                 # F2 (v1.4.1) : mesure sur cycles (période, énergies, variation du stock)
                 "cycles": o.cycle_info,
@@ -311,10 +353,13 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "estimated": sc.estimated,
             }
         if key == "forecast_solar":
-            return self.orch.solar_attributes()
+            return {**_period(plan), **self.orch.solar_attributes()}
+        if key == "forecast_consumption":
+            return {**_period(plan), "profile_source": self.orch.profile.source}
         if key == "forecast_reliability":
             return {
                 "days_of_data": self.orch.profile.days_of_data,
+                "profile_source": self.orch.profile.source,  # v1.4.8 (D5)
                 "dropped_hours": self.orch.dropped_hours,
             }
         if key == "forecast_confidence":

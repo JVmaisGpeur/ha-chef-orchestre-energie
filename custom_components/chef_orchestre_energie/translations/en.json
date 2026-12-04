@@ -468,13 +468,13 @@
         "name": "Charge start"
       },
       "forecast_consumption": {
-        "name": "Forecast consumption"
+        "name": "Forecast consumption (next peak hours)"
       },
       "peak_need": {
         "name": "Peak-hour need"
       },
       "forecast_solar": {
-        "name": "Forecast solar production"
+        "name": "Forecast solar production (next peak hours)"
       },
       "forecast_gain": {
         "name": "Forecast gain"
@@ -538,6 +538,12 @@
       },
       "forecast_confidence": {
         "name": "Forecast confidence"
+      },
+      "solar_today": {
+        "name": "Forecast solar production today"
+      },
+      "solar_tomorrow": {
+        "name": "Forecast solar production tomorrow"
       }
     },
     "switch": {
@@ -665,6 +671,10 @@
     "solar_level_bound": {
       "title": "Solar correction stuck at its limit",
       "description": "Actual production differs so much from the solar forecast that the Chef's correction has been stuck at its limit ({level}) for 7 days: the plan under- or over-estimates the sun. Check the forecast integration (peak power, tilt, azimuth) and the actual production sensor."
+    },
+    "router_energy_counted": {
+      "title": "Water heater energy counted in the need",
+      "description": "The conductor cannot read the energy routed to these water heaters: {routers}. Their energy therefore stays in the peak-hour need the batteries must cover, which can make the conductor charge too much. Check that ha-routeur-f1atb exposes the « Routed energy total » sensor, then open Configure → Large loads."
     }
   },
   "exceptions": {

@@ -12,7 +12,7 @@
 const CARD_VERSION = "1.4.7";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "efficiency", "wear", "confidence", "margin", "shade", "level", "snow", "zones", "evening", "gain", "savings", "days", "chart", "modes", "settings"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "margin", "shade", "level", "snow", "zones", "evening", "gain", "savings", "days", "chart", "modes", "settings"];
 
 const I18N = {
   fr: {
@@ -40,6 +40,9 @@ const I18N = {
     nightKept: "Cette nuit : batterie gardée pour demain (besoin {need} kWh)",
     nightKeptNoNeed: "Cette nuit : batterie gardée pour demain",
     nightUnavailable: "Nuit sur batterie indisponible : pas de prévision solaire",
+    redKept: "Énergie gardée pour le jour rouge probable du {day} ({kwh} kWh)",
+    redKeptConfirmed: "Énergie gardée pour le jour rouge du {day} ({kwh} kWh)",
+    provisional: "provisoire",
     efficiency: "Rendement", measuredAc: "mesuré côté prise", typed: "saisi", wear: "Usure", wearPayback: "Rentabilité solaire", wearManual: "saisie",
     dayToday: "Plan du jour", dayTomorrow: "Plan du lendemain", forecast: "Prévision", tomorrow: "demain",
     chargeLine: "Charge {kwh} kWh de {from} à {to}", targetSoc: "SOC cible {soc} %", noCharge: "Pas de charge", decidedEve: "Charge décidée la veille au soir",
@@ -67,7 +70,8 @@ const I18N = {
       plan: "Ce que le Chef d'orchestre a décidé pour la prochaine nuit : charger au réseau en heures creuses, ou non, et pourquoi. Touchez le bloc pour le détail.",
       nightActive: "Demain, le soleil prévu remplira la batterie. Elle peut donc alimenter la maison cette nuit, en gardant de quoi couvrir les heures pleines de demain avant le soleil, avec une marge.",
       nightKept: "La batterie ne descend pas cette nuit : le soleil de demain ne suffira pas à la remplir, et son énergie vaut plus en heures pleines.",
-      efficiency: "Mesuré sur 30 jours côté prise : ce qui ressort vers la maison pour ce qui est entré du réseau. Si les compteurs ne le permettent pas, mesuré sur 90 jours en tenant compte du niveau de charge au début et à la fin. Sans mesure fiable (hors 60 à 95 %), le rendement saisi est utilisé.",
+      redDay: "Tarifs annonce un jour rouge Tempo (confirmé, ou probable d'après les prévisions) dans les 2 jours ouvrés. En heures pleines bleues ou blanches, la batterie s'arrête de décharger à ce niveau, pour rendre son énergie pendant le rouge, bien plus cher. Le soleil attendu d'ici là est déduit, pour ne pas en perdre. Un rouge probable ne fait jamais charger au réseau ; si le rouge n'est pas confirmé la veille, tout revient à la normale.",
+      efficiency: "Mesuré sur 30 jours côté prise : ce qui ressort vers la maison pour ce qui est entré du réseau. Si les compteurs ne le permettent pas, mesuré sur 90 jours en tenant compte du niveau de charge au début et à la fin : « provisoire » dès 1,5 fois la capacité chargée, mesure ordinaire dès 3 fois. Sans mesure fiable (hors 60 à 95 %), le rendement saisi est utilisé.",
       wear: "Le coût d'usure par kWh rendu, lu dans la Rentabilité solaire ou saisi, ajouté au coût d'une recharge.",
       confidence: "Chaque soir, le Chef garde sa prévision de la journée suivante, puis la compare au réel. La note vient de l'erreur sur le besoin des heures pleines que 9 jours sur 10 n'ont pas dépassée, sur les 30 dernières journées de la même saison : fiable sous 15 % du besoin ou 0,5 kWh, incertaine au-delà de 35 % et 1,5 kWh.",
       margin: "Marge ajoutée au besoin des heures pleines : l'erreur que N jours sur 100 n'ont pas dépassée. N est calculé chaque soir : un kWh qui manque s'achète en heures pleines ; un kWh chargé en trop ne perd que le rendement, sauf si le soleil de demain remplit la batterie (il prend alors la place du solaire gratuit). Prudent : 10 points de plus ; économe : 10 de moins. Les 14 premiers jours, marge fixe.",
@@ -109,6 +113,9 @@ const I18N = {
     nightKept: "Tonight: battery kept for tomorrow (need {need} kWh)",
     nightKeptNoNeed: "Tonight: battery kept for tomorrow",
     nightUnavailable: "Night on battery unavailable: no solar forecast",
+    redKept: "Energy kept for the probable red day on {day} ({kwh} kWh)",
+    redKeptConfirmed: "Energy kept for the red day on {day} ({kwh} kWh)",
+    provisional: "provisional",
     efficiency: "Efficiency", measuredAc: "measured at the plug", typed: "entered", wear: "Wear", wearPayback: "Solar payback", wearManual: "entered",
     dayToday: "Today's plan", dayTomorrow: "Tomorrow's plan", forecast: "Forecast", tomorrow: "tomorrow",
     chargeLine: "Charge {kwh} kWh from {from} to {to}", targetSoc: "target SOC {soc} %", noCharge: "No charge", decidedEve: "Charge decided the evening before",
@@ -136,7 +143,8 @@ const I18N = {
       plan: "What the Energy conductor decided for the next night: charge from the grid during off-peak hours or not, and why. Tap the block for details.",
       nightActive: "Tomorrow's forecast sun will refill the battery. It can therefore power the house tonight, keeping enough to cover tomorrow's peak hours before the sun, with a margin.",
       nightKept: "The battery does not go down tonight: tomorrow's sun will not be enough to refill it, and its energy is worth more at peak hours.",
-      efficiency: "Measured at the plug over 30 days: what comes out to the house for what came in from the grid. If the meters do not allow it, measured over 90 days taking the charge level at the start and the end into account. Without a reliable measurement (outside 60 to 95 %), the entered efficiency is used.",
+      redDay: "Tarifs announces a Tempo red day (confirmed, or probable from the forecasts) within 2 working days. During blue or white peak hours, the battery stops discharging at this level, to give its energy back during the much more expensive red day. The sun expected until then is deducted so none is lost. A probable red day never triggers a grid charge; if it is not confirmed the day before, everything goes back to normal.",
+      efficiency: "Measured at the plug over 30 days: what comes out to the house for what came in from the grid. If the meters do not allow it, measured over 90 days taking the charge level at the start and the end into account: \"provisional\" from 1.5 times the capacity charged, regular measurement from 3 times. Without a reliable measurement (outside 60 to 95 %), the entered efficiency is used.",
       wear: "The wear cost per kWh delivered, read from Solar payback or entered, added to the cost of a charge.",
       confidence: "Every evening the conductor keeps its forecast for the next day, then compares it with reality. The rating comes from the peak-hour need error that 9 days out of 10 did not exceed, over the last 30 days of the same season: reliable below 15 % of the need or 0.5 kWh, uncertain above 35 % and 1.5 kWh.",
       margin: "Margin added to the peak-hour need: the error that N days out of 100 did not exceed. N is computed every evening: a missing kWh is bought at peak price; an extra charged kWh only loses the efficiency, unless tomorrow's sun fills the battery (it then takes the place of free solar). Cautious: 10 points more; economical: 10 less. The first 14 days, fixed margin.",
@@ -166,7 +174,7 @@ const PLAN_ICONS = {
 };
 const KEYS = [
   "night_plan", "energy_to_charge", "target_soc", "charge_start", "forecast_gain", "monthly_savings",
-  "auto_control", "profile", "gain_threshold", "power_alert", "recalculate", "day_start", "day_start_time",
+  "auto_control", "profile", "gain_threshold", "power_alert", "recalculate", "day_start", "day_start_time", "measured_efficiency",
 ];
 const num = (v) => {
   const n = parseFloat(v);
@@ -322,12 +330,20 @@ class ChefOrchestreCard extends HTMLElement {
     } else if (nob === "unavailable") {
       night = `<div class="note"><ha-icon icon="mdi:weather-cloudy-alert"></ha-icon><span>${esc(t.nightUnavailable)}</span></div>`;
     }
+    // v1.4.8 (D4) : énergie gardée pour un jour rouge proche
+    if (a.red_day && num(a.red_keep_kwh) > 0.05) {
+      const [y, m, d] = String(a.red_day).split("-").map(Number);
+      const day = new Intl.DateTimeFormat(this._hass.locale?.language || this._lang, { day: "2-digit", month: "2-digit" }).format(new Date(y, m - 1, d));
+      const txt = (a.red_confirmed ? t.redKeptConfirmed : t.redKept).replace("{day}", day).replace("{kwh}", this._nf(num(a.red_keep_kwh), 1));
+      night += `<div class="note"><ha-icon icon="mdi:battery-heart-variant"></ha-icon><span>${esc(txt)}${ib("redDay")}</span></div>${hp("redDay")}`;
+    }
     // v1.4.0 (C0, C4) : rendement mesuré côté prise et usure
     const eff = num(a.efficiency);
+    const provisional = !!this._st("measured_efficiency")?.attributes?.provisional;
     const wear = num(a.wear);
     const details = eff !== null ? `
       <div class="details">
-        <span>${esc(t.efficiency)} ${this._nf(eff * 100, 0)} %${ib("efficiency")}</span>
+        <span>${esc(t.efficiency)} ${this._nf(eff * 100, 0)} %${provisional ? ` (${esc(t.provisional)})` : ""}${ib("efficiency")}</span>
         ${wear !== null ? `<span>${esc(t.wear)} ${this._nf(wear, 3)} €/kWh (${esc(a.wear_source === "solar_payback" ? t.wearPayback : t.wearManual)})${ib("wear")}</span>` : ""}
       </div>${hp("efficiency")}${wear !== null ? hp("wear") : ""}` : "";
     const html = `
