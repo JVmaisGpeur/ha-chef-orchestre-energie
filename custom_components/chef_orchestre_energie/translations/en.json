@@ -20,14 +20,14 @@
           "gain_threshold": "Profitability threshold",
           "efficiency": "Battery round-trip efficiency",
           "reserve_soc": "Reserve when charging is not profitable",
-          "night_on_battery": "Night on battery when tomorrow's sun is enough",
+          "night_on_battery": "Night on battery to make room for the sun",
           "night_reserve": "Night-time reserve kept on top of tomorrow's need"
         },
         "data_description": {
           "gain_threshold": "The battery only charges off-peak if each kWh given back earns at least this amount (0.02 by default).",
           "efficiency": "85 % by default, then learned over 30 days from the battery counters.",
           "reserve_soc": "Min SOC applied to the batteries during the off-peak hours of a night that is not profitable (50 % by default). At peak hours the batteries always go down to your own min SOC. Your own settings come back at the end of the off-peak hours, as soon as it is profitable, or when control is turned off.",
-          "night_on_battery": "When the sun expected before the next peak hours will refill the batteries, the Chef lets them power the house during the off-peak hours instead of buying from the grid. It stops the discharge as soon as the level needed for the next peak hours (plus the margin and the reserve below) is reached. On by default.",
+          "night_on_battery": "During off-peak hours (at night, and the whole weekend with some offers), the batteries power the house only by what the expected sun would spill over: the surplus that would no longer fit and would go to the grid. Emptying more would mean buying that kWh back from the grid later, with the battery losses and wear. They always keep enough for the next peak hours (plus the margin and the reserve below). In winter the battery therefore keeps its energy; in summer it empties at night by what the sun will refill. On by default.",
           "night_reserve": "Energy always kept in the batteries at the end of a night on battery, on top of the need of the next peak hours (2 kWh by default)."
         }
       },
@@ -131,7 +131,7 @@
           "gain_threshold": "Profitability threshold",
           "profile": "Caution profile",
           "reserve_soc": "Reserve when charging is not profitable",
-          "night_on_battery": "Night on battery when tomorrow's sun is enough",
+          "night_on_battery": "Night on battery to make room for the sun",
           "night_reserve": "Night-time reserve kept on top of tomorrow's need"
         },
         "data_description": {
@@ -141,7 +141,7 @@
           "gain_threshold": "A night grid charge only happens if each kWh returned earns at least this much (0.02 by default).",
           "profile": "Safety margin added to the peak-hour need: cautious 20 %, balanced 10 %, economical 0 %.",
           "reserve_soc": "Min SOC applied during the off-peak hours of a night that is not profitable (50 % by default); at peak hours, your own min SOC.",
-          "night_on_battery": "Lets the batteries power the house at night when tomorrow's sun will refill them.",
+          "night_on_battery": "Lets the batteries power the house during off-peak hours only to make room for sun that would otherwise go to the grid.",
           "night_reserve": "Kept on top of the need of the next peak hours (2 kWh by default)."
         }
       },
@@ -444,7 +444,7 @@
             "name": "Night on battery",
             "state": {
               "active": "The battery powers the house",
-              "kept": "Battery kept for tomorrow",
+              "kept": "Battery kept for peak hours",
               "off": "Off",
               "unavailable": "Unavailable"
             }

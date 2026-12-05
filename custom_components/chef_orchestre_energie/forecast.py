@@ -12,6 +12,8 @@ Module de calcul pur (sans Home Assistant), testé à part.
   poids mesuré sur le journal ; lecture du soir lissée (médiane des 3 dernières lectures).
 - D6 (v1.4.8) : le journal est migré version par version ; ce qui se relit dans les
   statistiques (réel heure par heure) est reconstruit au lieu d'être perdu.
+- N2 (v1.4.9) : sauts de compteur écartés, neige sans effet sur les panneaux, journées
+  « Je cuisine » gardées, prévisions effacées rejouées, raisons des journées écartées.
 """
 
 from __future__ import annotations
@@ -21,7 +23,9 @@ from datetime import date
 from statistics import median
 
 JOURNAL_DAYS = 400
-JOURNAL_VERSION = 2  # v1.4.4 : consommations et heures corrigées
+JOURNAL_VERSION = 3  # v1.4.9 : sauts de compteur écartés (v1.4.4 : heures corrigées)
+MAX_HOUR_KWH = 36.0  # N2a : au-delà, une heure est un saut de compteur (même règle que le profil)
+SNOW_CLEAR_SHARE = 0.8  # N2c : neige sans effet si les panneaux ont produit 80 % de la prévision brute
 COMPARABLE_DAYS = 30
 LEARNING_DAYS = 14  # en deçà : note « apprentissage », marge fixe
 
@@ -91,7 +95,11 @@ class DayRecord:
     solar_hours_real: list[float] | None = None
     need_real: float | None = None
     snow: bool = False
-    announced: bool = False  # v1.4.5 : « Je cuisine », hors de l'apprentissage
+    announced: bool = False  # v1.4.5 : « Je cuisine »
+    # N2d (v1.4.9) : énergie annoncée ajoutée au plan. La prévision du soir est enregistrée
+    # AVANT les annonces : elle ne la contient jamais.
+    extra_real: float | None = None
+    replayed: bool = False  # N2e : prévision de consommation rejouée après coup
     closed: bool = False
 
     def dump(self) -> dict:
@@ -104,15 +112,46 @@ class DayRecord:
 
     @property
     def need_error(self) -> float | None:
+        """Réel − prévu ; le réel d'une journée « Je cuisine » sans l'énergie annoncée (N2d)."""
         if self.need_prev is None or self.need_real is None:
             return None
-        return self.need_real - self.need_prev
+        if self.announced and self.extra_real is None:
+            return None  # annoncée avant la v1.4.9 : part annoncée inconnue
+        extra = (self.extra_real or 0.0) if self.announced else 0.0
+        return max(0.0, self.need_real - extra) - self.need_prev
+
+    @property
+    def snow_covered(self) -> bool:
+        """N2c : neige marquée ET production faible. Si les panneaux ont produit au moins
+        80 % de la prévision brute, la neige ne les a pas couverts."""
+        if not self.snow:
+            return False
+        if self.solar_real is not None and self.solar_raw and self.solar_real >= SNOW_CLEAR_SHARE * self.solar_raw:
+            return False
+        return True
+
+    @property
+    def excluded_reason(self) -> str | None:
+        """N2f : pourquoi une journée fermée n'est pas comparable (None : comparable)."""
+        if not self.closed:
+            return None
+        if not self.hp_hours:
+            return "weekend"
+        if self.snow_covered:
+            return "snow"
+        if self.need_prev is None:
+            return "no_forecast"
+        if self.need_real is None:
+            return "incomplete"
+        if self.need_error is None:
+            return "announced"
+        return None
 
     @property
     def usable(self) -> bool:
-        """Journée comparable : prévue, réelle, sans neige, avec des heures pleines (un week-end
-        tout en heures creuses aurait une erreur de 0 qui ne prouve rien)."""
-        return self.closed and not self.snow and not self.announced and bool(self.hp_hours) and self.need_error is not None
+        """Journée comparable : prévue, réelle, sans neige sur les panneaux, avec des heures
+        pleines (un week-end tout en heures creuses aurait une erreur de 0 qui ne prouve rien)."""
+        return self.closed and self.excluded_reason is None
 
 
 def need_from_hours(consumption: list[float], solar: list[float], hp_hours: list[int]) -> float:
@@ -179,8 +218,9 @@ class Journal:
         rec.solar_hours_raw = [round(v, 3) for v in solar_hours_raw]
         rec.need_prev = round(need, 3)
         rec.hp_hours = list(hp_hours)
+        rec.replayed = False
         self.days[key] = rec
-        self.peak_kwh = max(self.peak_kwh, max(solar_hours_raw, default=0.0))
+        self.peak_kwh = max(self.peak_kwh, _plausible_max(solar_hours_raw))
         self._trim()
 
     def close_day(
@@ -203,7 +243,7 @@ class Journal:
         if solar_hours is not None:
             rec.solar_real = round(sum(solar_hours), 3)
             rec.solar_hours_real = [round(v, 3) for v in solar_hours]
-            self.peak_kwh = max(self.peak_kwh, max(solar_hours, default=0.0))
+            self.peak_kwh = max(self.peak_kwh, _plausible_max(solar_hours))
         rec.need_real = round(need_from_hours(consumption_hours, sol, rec.hp_hours or []), 3)
         rec.snow = snow
         rec.announced = announced
@@ -227,6 +267,33 @@ class Journal:
         rec.need_real = round(need_from_hours(consumption_hours, sol, rec.hp_hours or []), 3)
         self.rebuild.discard(key)
         return True
+
+    def set_extra_real(self, day: date, kwh: float | None) -> None:
+        """N2d : énergie annoncée (« Je cuisine ») ajoutée au plan de cette journée."""
+        rec = self.days.get(day.isoformat())
+        if rec is not None and not rec.closed:
+            rec.extra_real = None if kwh is None else round(kwh, 3)
+
+    def replay_candidates(self) -> list[DayRecord]:
+        """N2e : journées fermées dont la prévision de consommation a été effacée, mais qui
+        ont leurs heures pleines et la prévision solaire du soir."""
+        return [
+            r for _k, r in sorted(self.days.items())
+            if r.closed and r.hp_hours and r.need_prev is None and r.need_real is not None
+            and r.solar_hours_raw and len(r.solar_hours_raw) == 24
+        ]
+
+    def excluded(self, for_day: date) -> dict[str, int]:
+        """N2f : journées fermées de la saison non comparables, par raison."""
+        s = season(for_day)
+        out: dict[str, int] = {}
+        for k, r in self.days.items():
+            if k >= for_day.isoformat() or season(date.fromisoformat(k)) != s:
+                continue
+            reason = r.excluded_reason
+            if reason:
+                out[reason] = out.get(reason, 0) + 1
+        return out
 
     # -------------------------------------------------------------- erreurs
     def comparable(self, for_day: date, n: int = COMPARABLE_DAYS) -> list[DayRecord]:
@@ -255,13 +322,46 @@ def _migrate_1_to_2(journal: Journal) -> None:
     journal.masks = {}  # recalculés à partir des heures reconstruites
 
 
+def _plausible_max(values: list[float] | None) -> float:
+    return max((v for v in values or [] if v <= MAX_HOUR_KWH), default=0.0)
+
+
+def _migrate_2_to_3(journal: Journal) -> None:
+    """v1.4.9 (N2b) : un saut de compteur (plus de 36 kWh en une heure) a pu être compté
+    comme réel. Ces journées sont relues dans les statistiques, où le saut est désormais
+    écarté ; le pic de production est recalculé sur les seules valeurs plausibles."""
+    peak = 0.0
+    for key, rec in journal.days.items():
+        bad = any(v > MAX_HOUR_KWH for v in rec.solar_hours_real or []) or any(
+            v is not None and v > MAX_HOUR_KWH * 24 for v in (rec.consumption_real, rec.solar_real)
+        )
+        if bad and rec.closed:
+            rec.consumption_real = rec.solar_real = rec.need_real = None
+            rec.solar_hours_real = None
+            journal.rebuild.add(key)
+        peak = max(peak, _plausible_max(rec.solar_hours_raw), _plausible_max(rec.solar_hours_real))
+    journal.peak_kwh = peak
+
+
+def replay_need(rec: DayRecord, consumption_hours: list[float]) -> None:
+    """N2e : prévision rejouée. Soleil = prévision brute du soir × niveau gardé ce soir-là
+    (prévision corrigée ÷ brute) ; besoin = ce que la maison demande au-delà du soleil
+    pendant les heures pleines, comme le plan."""
+    raw = rec.solar_hours_raw or [0.0] * 24
+    ratio = (rec.solar_prev / rec.solar_raw) if rec.solar_prev is not None and rec.solar_raw else 1.0
+    solar = [v * ratio for v in raw]
+    rec.consumption_prev = round(sum(consumption_hours), 3)
+    rec.need_prev = round(need_from_hours(consumption_hours, solar, rec.hp_hours or []), 3)
+    rec.replayed = True
+
+
 # Une fonction par version : MIGRATIONS[v] fait passer le journal de v à v + 1
-MIGRATIONS = {1: _migrate_1_to_2}
+MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3}
 
 
 # ------------------------------------------------------------------ D3 : solaire mélangé
 def _solar_known(rec: DayRecord) -> bool:
-    return rec.closed and not rec.snow and rec.solar_real is not None
+    return rec.closed and not rec.snow_covered and rec.solar_real is not None
 
 
 def recent_solar_mean(journal: Journal, for_day: date, n: int = BLEND_MEAN_DAYS) -> float | None:
@@ -443,7 +543,7 @@ def shade_mask(journal: Journal, today: date, level: float) -> tuple[list[float]
     """Masque d'ombre (24 coefficients) sur les 30 derniers jours ensoleillés, et leur nombre."""
     recs = [
         r for k, r in sorted(journal.days.items())
-        if r.closed and not r.snow and r.solar_hours_raw and r.solar_hours_real
+        if r.closed and not r.snow_covered and r.solar_hours_raw and r.solar_hours_real
         and len(r.solar_hours_raw) == 24 and len(r.solar_hours_real) == 24
         and k < today.isoformat() and (today - date.fromisoformat(k)).days <= 30
     ]

@@ -79,6 +79,11 @@ def day_type(d: date) -> str:
     return WEEKDAY
 
 
+# N2a (v1.4.9) : au-delà, une valeur horaire est un saut du compteur (remise à zéro puis
+# retour au total, changement d'unité), pas une énergie réelle
+MAX_HOUR_KWH = 36.0
+
+
 class ConsumptionProfile:
     """Consommation prévue (kWh) pour chaque heure, selon le type de jour."""
 
@@ -107,7 +112,7 @@ class ConsumptionProfile:
         hours: dict[date, set[int]] = defaultdict(set)
         totals: dict[date, float] = defaultdict(float)
         for ts, kwh in samples:
-            if ts <= since or kwh is None or kwh < 0 or kwh > 36:
+            if ts <= since or kwh is None or kwh < 0 or kwh > MAX_HOUR_KWH:
                 continue
             buckets[(day_type(ts.date()), ts.hour)].append(kwh)
             hours[ts.date()].add(ts.hour)
@@ -167,14 +172,15 @@ def hourly_changes(points: list[tuple[datetime, float]]) -> list[tuple[datetime,
     Home Assistant range sous « 4 h » le total atteint à la FIN de l'heure de 4 h : l'écart
     avec le relevé précédent est l'énergie de 4 h à 5 h (v1.4.4 ; avant, elle était comptée
     à 3 h et tout le profil avait une heure d'avance).
-    Une remise à zéro du compteur (total qui baisse) est ignorée.
+    Une remise à zéro du compteur (total qui baisse) est ignorée, comme un saut de plus de
+    36 kWh en une heure (N2a, v1.4.9) : l'heure manque au lieu d'être fausse.
     """
     out = []
     prev = None
     for ts, total in sorted(points):
         if prev is not None and total is not None and prev[1] is not None:
             diff = total - prev[1]
-            if diff >= 0:
+            if 0 <= diff <= MAX_HOUR_KWH:
                 out.append((ts, round(diff, 6)))
         prev = (ts, total)
     return out
@@ -346,3 +352,13 @@ def energy_dashboard_stats(prefs: dict | None) -> dict[str, list[str]]:
             if src_.get("stat_energy_to"):
                 out["charge"].append(src_["stat_energy_to"])
     return out
+
+
+def replay_hours(
+    samples: list[tuple[datetime, float]], day_start: datetime, weeks: int, daily_kwh_fallback: float
+) -> list[float]:
+    """N2e (v1.4.9) : consommation que le Chef aurait prévue pour la journée qui commence à
+    `day_start` (heure locale), en n'apprenant que sur les données d'AVANT cette journée."""
+    profile = ConsumptionProfile(daily_kwh_fallback)
+    profile.learn([(ts, v) for ts, v in samples if ts < day_start], weeks=weeks)
+    return [profile.hour_kwh(day_start + timedelta(hours=h)) for h in range(24)]

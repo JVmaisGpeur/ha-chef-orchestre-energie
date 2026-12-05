@@ -76,6 +76,14 @@ Before each off-peak period starts (and whenever an input changes), it simulates
 | Peak hours kept for later | `smart_charge` |
 | Control off or missing data | no command |
 
+### Night on battery to make room for the sun
+
+During off-peak hours without grid charging (at night, and the whole weekend with some offers), the battery powers the house only by what the expected sun would spill over (Configure → Economy, "Night on battery", on by default). Emptying more would mean buying that kWh back from the grid later at the same off-peak price, with battery losses and wear: in winter the battery keeps its energy for peak hours; in summer it empties at night by what the sun will refill. The floor never goes below the next peak-hour need plus margin and night reserve, minus the expected sun (v1.4.9).
+
+### Learning kept across versions
+
+The forecast journal, solar level and shade, and the consumption profile survive updates. The journal is only migrated when its format changes, and whatever can be read again from the statistics is rebuilt. Since v1.4.9: counter jumps (more than 36 kWh in one hour) are ignored and the affected days re-read; a "snow" day still counts when the panels produced at least 80 % of the raw forecast; an "I'm cooking" day still counts, without the announced energy; a day whose forecast was erased by a migration is replayed from the data before that day; the confidence sensor exposes `excluded` (days left out, by reason), shown on the card.
+
 ### Min and max SOC (reserve)
 
 - **Non-profitable night**: during **that night's off-peak hours only**, each battery's min SOC is raised to the **reserve** (50 % by default, "Reserve if not profitable" entity) if its own setting is lower. The battery keeps its energy for the next peak hours instead of spending it while the grid is cheap. The reserve is set when the off-peak hours start and lifted when they end: at peak hours the batteries always go down to your own min SOC. A battery already below the reserve keeps its level (the reserve never charges from the grid), and the reserve is never set on a slot more expensive than the off-peak price + the profitability threshold. One set and one lift per night and per battery.

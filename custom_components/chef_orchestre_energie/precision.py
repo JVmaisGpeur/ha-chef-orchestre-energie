@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from . import sources as src
 from .const import (
+    CONF_HISTORY_WEEKS,
     CONF_NOTIFY_LEVEL,
     CONF_NOTIFY_SERVICE,
     CONF_OUTDOOR_TEMP,
@@ -29,7 +30,7 @@ from .const import (
     PROFILES,
     SNOW_ACTIONS,
 )
-from .consumption import WEEKDAY, day_type
+from .consumption import WEEKDAY, day_type, replay_hours
 from .forecast import (
     SMOOTH_READS,
     Blend,
@@ -47,6 +48,7 @@ from .forecast import (
     level_notice,
     margin,
     recent_solar_mean,
+    replay_need,
     shaded_hours,
     smoothed,
 )
@@ -284,6 +286,8 @@ class PrecisionMixin:
                 steps, local, date.fromisoformat(key), ann, self.usages.learned,
                 margin_fraction, battery.max_discharge_w, step_h,
             )
+            # N2d (v1.4.9) : la journée reste comparable, sans l'énergie annoncée
+            self.journal.set_extra_real(date.fromisoformat(key), self.evenings[key].extra_kwh)
         day = today if any(
             t.date() == today and t.hour >= EVENING_HOURS.start and not st.off_peak for t, st in zip(local, steps)
         ) else today + timedelta(days=1)
@@ -380,11 +384,20 @@ class PrecisionMixin:
                 snow=self.snow.is_snow_day(d),
                 announced=self.usages.was_announced(d),
             )
+        # N2e (v1.4.9) : prévisions effacées par une migration, rejouées sur les seules
+        # données d'avant chaque journée
+        for rec in self.journal.replay_candidates():
+            day_start = dt_util.start_of_local_day(date.fromisoformat(rec.day))
+            hours = replay_hours(
+                list(consumption.items()), day_start, int(self.cfg[CONF_HISTORY_WEEKS]),
+                self.profile.daily_kwh_fallback,
+            )
+            replay_need(rec, hours)
         if solar is not None and self.cfg[CONF_SOLAR_CORRECTION]:
             pairs = [
                 (r.solar_raw, r.solar_real)
                 for k, r in self.journal.days.items()
-                if r.closed and not r.snow and r.solar_raw is not None and r.solar_real is not None
+                if r.closed and not r.snow_covered and r.solar_raw is not None and r.solar_real is not None
                 and (today - date.fromisoformat(k)).days <= 14
             ]
             if len(pairs) < 3:  # premiers jours de la v1.4.2 : l'ancienne mémoire du soir
@@ -451,9 +464,11 @@ class PrecisionMixin:
 
     def confidence_attributes(self) -> dict[str, Any]:
         c = self.confidence_info
+        excluded = self.journal.excluded(dt_util.now().date()) if self.journal else {}
         if c is None:
-            return {"note": "learning", "days": 0}
+            return {"note": "learning", "days": 0, "excluded": excluded}
         return {
+            "excluded": excluded,
             "note": c.note,
             "error_90": c.error_90,
             "days": c.days,

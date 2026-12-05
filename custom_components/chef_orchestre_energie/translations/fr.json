@@ -20,14 +20,14 @@
           "gain_threshold": "Seuil de rentabilité",
           "efficiency": "Rendement aller-retour de la batterie",
           "reserve_soc": "Réserve quand la recharge n'est pas rentable",
-          "night_on_battery": "Nuit sur batterie quand le soleil de demain suffit",
+          "night_on_battery": "Nuit sur batterie pour faire de la place au soleil",
           "night_reserve": "Réserve gardée la nuit en plus du besoin de demain"
         },
         "data_description": {
           "gain_threshold": "La batterie ne charge en heures creuses que si chaque kWh rendu rapporte au moins ce montant (0,02 par défaut).",
           "efficiency": "85 % par défaut, puis appris sur 30 jours à partir des compteurs de la batterie.",
           "reserve_soc": "SOC min appliqué aux batteries pendant les heures creuses d'une nuit non rentable (50 % par défaut). En heures pleines, les batteries descendent toujours jusqu'à votre propre SOC min. Vos réglages reviennent à la fin des heures creuses, dès que c'est rentable ou quand le pilotage est coupé.",
-          "night_on_battery": "Quand le soleil attendu avant les prochaines heures pleines rechargera les batteries, le Chef les laisse alimenter la maison pendant les heures creuses au lieu d'acheter au réseau. Il arrête la décharge dès que le niveau nécessaire aux prochaines heures pleines (plus la marge et la réserve ci-dessous) est atteint. Activé par défaut.",
+          "night_on_battery": "En heures creuses (la nuit, et le week-end entier selon l'offre), les batteries alimentent la maison seulement de ce que le soleil prévu ferait déborder : le surplus qui ne rentrerait plus et partirait sur le réseau. Vider davantage obligerait à racheter ce kWh au réseau plus tard, avec les pertes de la batterie et son usure. Elles gardent toujours de quoi couvrir les prochaines heures pleines (plus la marge et la réserve ci-dessous). En hiver, la batterie garde donc son énergie ; en été, elle se vide la nuit de ce que le soleil remplira. Activé par défaut.",
           "night_reserve": "Énergie toujours gardée dans les batteries à la fin d'une nuit sur batterie, en plus du besoin des prochaines heures pleines (2 kWh par défaut)."
         }
       },
@@ -131,7 +131,7 @@
           "gain_threshold": "Seuil de rentabilité",
           "profile": "Profil de prudence",
           "reserve_soc": "Réserve quand la recharge n'est pas rentable",
-          "night_on_battery": "Nuit sur batterie quand le soleil de demain suffit",
+          "night_on_battery": "Nuit sur batterie pour faire de la place au soleil",
           "night_reserve": "Réserve gardée la nuit en plus du besoin de demain"
         },
         "data_description": {
@@ -141,7 +141,7 @@
           "gain_threshold": "La batterie ne charge la nuit que si chaque kWh rendu rapporte au moins ce montant (0,02 par défaut).",
           "profile": "Marge ajoutée au besoin des heures pleines : prudent 20 %, équilibré 10 %, économe 0 %.",
           "reserve_soc": "SOC min appliqué pendant les heures creuses d'une nuit non rentable (50 % par défaut) ; en heures pleines, votre propre SOC min.",
-          "night_on_battery": "Laisse les batteries alimenter la maison la nuit quand le soleil de demain les rechargera.",
+          "night_on_battery": "Laisse les batteries alimenter la maison en heures creuses seulement pour faire de la place au soleil qui, sinon, partirait sur le réseau.",
           "night_reserve": "Gardée en plus du besoin des prochaines heures pleines (2 kWh par défaut)."
         }
       },
@@ -444,7 +444,7 @@
             "name": "Nuit sur batterie",
             "state": {
               "active": "La batterie alimente la maison",
-              "kept": "Batterie gardée pour demain",
+              "kept": "Batterie gardée pour les heures pleines",
               "off": "Désactivée",
               "unavailable": "Indisponible"
             }

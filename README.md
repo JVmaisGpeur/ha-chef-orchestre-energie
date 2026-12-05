@@ -77,11 +77,13 @@ Avant chaque début d'heures creuses (et dès qu'une donnée change), il simule 
 | Heures pleines réservées pour plus tard | `smart_charge` |
 | Pilotage coupé ou données manquantes | aucune commande |
 
-### Nuit sur batterie quand le soleil de demain suffit
+### Nuit sur batterie pour faire de la place au soleil
 
-Les nuits sans recharge au réseau, la batterie alimente la maison pendant les heures creuses avec l'énergie dont les prochaines heures pleines n'auront pas besoin (Configurer → Économie, « Nuit sur batterie », activé par défaut).
+En heures creuses sans recharge au réseau (la nuit, et le week-end entier avec certaines offres), la batterie alimente la maison seulement de ce que le soleil prévu ferait déborder (Configurer → Économie, « Nuit sur batterie », activé par défaut). Vider davantage obligerait à racheter ce kWh au réseau plus tard, au même prix d'heures creuses, avec les pertes de la batterie et son usure : en hiver, la batterie garde donc son énergie pour les heures pleines ; en été, elle se vide la nuit de ce que le soleil remplira.
 
-- **Plancher** : à chaque quart d'heure creux, le Chef d'orchestre calcule l'énergie à garder : le besoin des prochaines heures pleines (consommation moins solaire prévu, pertes comprises), plus la marge du profil, plus la « réserve gardée la nuit » (2 kWh par défaut), moins le surplus solaire prévu d'ici là. Un samedi matin, le soleil du week-end compte ; avant un long week-end en heures creuses dont la fin dépasse les prévisions, seule la réserve est gardée.
+- **Plancher** : à chaque quart d'heure creux, le Chef d'orchestre garde le plus haut de deux valeurs :
+  - l'énergie qu'aurait la batterie sans la nuit sur batterie, moins le surplus solaire qui ne rentrerait plus (débordement) d'ici à ce qu'elle se vide d'elle-même (v1.4.9) ;
+  - le besoin des prochaines heures pleines (consommation moins solaire prévu, pertes comprises), plus la marge du profil, plus la « réserve gardée la nuit » (2 kWh par défaut), moins le surplus solaire prévu d'ici là.
 - **Pilotage** : la batterie est en mode intelligent tant que son niveau est au-dessus du plancher, puis passe en ``smart_charge`` (elle ne se décharge plus, mais stocke encore un éventuel surplus). Aucune écriture du SOC minimum, donc aucune usure de la mémoire de la batterie.
 - **Batterie gardée** : si le plancher est au-dessus du niveau, rien ne change par rapport aux versions précédentes.
 - **Jamais** pendant une nuit de recharge, une consigne imposée, une charge planifiée (ballon, voiture, gros consommateur) ou sans prévision solaire (``night_on_battery: unavailable``).
@@ -100,6 +102,16 @@ Avec ha-tarifs-electricite ≥ 1.4.0 et une offre Tempo, le Chef d'orchestre lit
 En hiver, la prévision solaire, même corrigée par le niveau et les ombres, fait parfois moins bien que la simple moyenne des derniers jours. Le solaire utilisé vaut donc `w × prévision corrigée + (1 − w) × moyenne réelle des 7 derniers jours` (journées complètes, sans neige), réparti heure par heure selon la forme de la prévision. Le poids `w` est celui qui, sur les 14 derniers jours du journal, aurait donné la plus petite erreur moyenne, entre 0,3 et 1 ; 0,5 tant que moins de 7 jours sont mesurables. Pour les jours à venir, la prévision retenue est la médiane des 3 dernières lectures horaires : un pic isolé ne change pas le plan du soir. Pas de mélange pendant la neige ni quand la correction du solaire est coupée. La confiance et la marge automatique jugent la valeur mélangée. Attributs `blend_*` et `solar_days` de « Production solaire prévue ».
 
 Simulation sur les données réelles de mars à novembre 2026 (offre avec week-ends en heures creuses) : 30,65 € d'électricité achetée au lieu de 121,19 € avec la version précédente.
+
+### Apprentissage gardé d'une version à l'autre
+
+Le journal des prévisions, le niveau et les ombres du solaire et le profil de consommation sont gardés lors d'une mise à jour. Le journal n'est migré que si son format change, et ce qui se relit dans les statistiques est reconstruit au lieu d'être perdu. Depuis la v1.4.9 :
+
+- un saut de compteur (plus de 36 kWh en une heure, par exemple une remise à zéro suivie d'un retour au total) est écarté ; l'heure manque au lieu d'être fausse, et les journées touchées sont relues ;
+- une journée marquée « neige » reste comparée si les panneaux ont produit au moins 80 % de la prévision brute ;
+- une journée « Je cuisine » reste comparée, sans l'énergie annoncée ;
+- une journée dont la prévision a été effacée par une migration est rejouée : profil appris sur les seules données d'avant cette journée, prévision solaire gardée ce soir-là (attribut `replayed` dans les diagnostics) ;
+- le capteur de confiance donne `excluded`, le nombre de journées écartées par raison (`weekend`, `snow`, `announced`, `no_forecast`, `incomplete`), affiché sur la carte.
 
 ### SOC minimum et maximum (réserve)
 
@@ -172,7 +184,7 @@ show_settings: true        # réglages rapides
 show_days: true            # plan du jour et plan du lendemain
 ```
 
-Elle montre le plan de la nuit et sa raison, la nuit sur batterie (« Cette nuit : la batterie alimente la maison jusqu'à 47 % »), le rendement et l'usure utilisés, les chiffres clés (énergie à charger, SOC cible, heure de début, gain prévu, économies du mois), le SOC simulé et les prix sur 48 h avec les heures creuses, la frise des modes, les alertes, les cases « Plan du jour » et « Plan du lendemain » (charge prévue, réserve, niveau des batteries au début, au plus bas et à la fin, énergie et coût estimé de la charge), et les réglages rapides (profil de prudence, seuil de rentabilité, début de journée, recalcul). Chaque bloc a son bouton « i ». Elle suit la langue et le thème de Home Assistant.
+Elle montre le plan de la nuit et sa raison, la nuit sur batterie (« Heures creuses : la batterie fait de la place au soleil, jusqu'à 47 % »), le rendement et l'usure utilisés, les chiffres clés (énergie à charger, SOC cible, heure de début, gain prévu, économies du mois), le SOC simulé et les prix sur 48 h avec les heures creuses, la frise des modes, les alertes, les cases « Plan du jour » et « Plan du lendemain » (charge prévue, réserve, niveau des batteries au début, au plus bas et à la fin, énergie et coût estimé de la charge), et les réglages rapides (profil de prudence, seuil de rentabilité, début de journée, recalcul). Chaque bloc a son bouton « i ». Elle suit la langue et le thème de Home Assistant.
 
 ## Gros consommateurs
 

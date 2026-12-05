@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.9 – 05/12/2026
+
+Ne plus vider la batterie pour rien, ne plus perdre de journées d'apprentissage.
+
+- **Nuit sur batterie pour faire de la place au soleil (N1)** : en heures creuses sans recharge, la batterie ne se vide plus que de ce que le soleil prévu ferait déborder. Avant, elle se vidait jusqu'au besoin des prochaines heures pleines, même quand tout le soleil aurait tenu dans la batterie : avec une offre où le week-end est en heures creuses, l'énergie prise le samedi devait être rachetée au réseau pour les heures pleines suivantes, au même prix, avec les pertes et l'usure en plus. En été (batterie pleine, soleil abondant), rien ne change. Textes du réglage et de la carte réécrits.
+- **Sauts de compteur écartés (N2a, N2b)** : une valeur horaire de plus de 36 kWh (remise à zéro d'un compteur puis retour au total, par exemple) n'est plus comptée comme réelle, pour aucun compteur. Journal version 3 : les journées touchées sont relues dans les statistiques et le pic de production est recalculé (un pic faux désactivait le signe « production faible » de la neige).
+- **Neige sans effet (N2c)** : une journée marquée « neige » reste comparée, et compte pour le niveau du solaire, si les panneaux ont produit au moins 80 % de la prévision brute.
+- **« Je cuisine » gardé (N2d)** : la journée reste comparée, sans l'énergie annoncée. Les journées annoncées avant cette version restent écartées (part annoncée inconnue).
+- **Prévisions rejouées (N2e)** : une journée dont la prévision a été effacée par une migration est rejouée avec les seules données d'avant cette journée et la prévision solaire gardée ce soir-là (`replayed`).
+- **Pourquoi des journées sont écartées (N2f)** : attribut `excluded` de la confiance (`weekend`, `snow`, `announced`, `no_forecast`, `incomplete`), ligne « Journées écartées » sur la carte avec son « i ».
+
 ## 1.4.8 – 04/12/2026
 
 Mieux prévoir, mieux mesurer.

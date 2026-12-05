@@ -52,8 +52,9 @@ def test_prevision_juste_garde_tout_son_poids():
 
 def test_moyenne_recente_sans_neige_ni_jour_ouvert():
     j = F.Journal()
-    for i, real in enumerate([2.0, 4.0, 9.0, 3.0]):
-        _solar_day(j, date(2026, 12, 1) + timedelta(days=i), 3.0, real, snow=(real == 9.0))
+    # v1.4.9 (N2c) : la neige n'écarte la journée que si la production a vraiment baissé
+    for i, real in enumerate([2.0, 4.0, 0.5, 3.0]):
+        _solar_day(j, date(2026, 12, 1) + timedelta(days=i), 3.0, real, snow=(real == 0.5))
     j.record_forecast(date(2026, 12, 5), day_type="weekday", consumption=10, solar=3, solar_raw=3,
                       solar_hours_raw=[0.0] * 24, need=5, hp_hours=HP)  # pas encore fermé
     assert F.recent_solar_mean(j, date(2026, 12, 6)) == 3.0  # (2 + 4 + 3) / 3, neige écartée
@@ -176,7 +177,7 @@ def test_migration_v1_reconstruit_le_reel():
         "masks": {"11": [1.0] * 24}}
     j = F.Journal(v1)
     rec = j.days["2026-11-20"]
-    assert j.migrated == ["1->2"] and "2026-11-20" in j.rebuild
+    assert j.migrated == ["1->2", "2->3"] and "2026-11-20" in j.rebuild
     assert rec.need_prev is None and rec.need_real is None and rec.solar_real == 2.0 and j.masks == {}
     assert F.Journal(j.dump()).rebuild == {"2026-11-20"}  # gardé jusqu'à la relecture
     per = 6.4 / len(HP)
@@ -190,9 +191,9 @@ def test_migration_v1_reconstruit_le_reel():
 
 
 def test_journal_a_jour_rien_efface():
-    v2 = {"version": 2, "days": {"2026-11-20": {
+    v3 = {"version": 3, "days": {"2026-11-20": {
         "day": "2026-11-20", "need_prev": 5.0, "need_real": 4.0, "hp_hours": HP, "closed": True}}}
-    j = F.Journal(v2)
+    j = F.Journal(v3)
     assert not j.migrated and not j.rebuild and j.days["2026-11-20"].need_error == -1.0
     assert set(F.MIGRATIONS) == set(range(1, F.JOURNAL_VERSION))  # une fonction par version
 

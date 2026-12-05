@@ -12,7 +12,7 @@
 const CARD_VERSION = "1.4.7";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "margin", "shade", "level", "snow", "zones", "evening", "gain", "savings", "days", "chart", "modes", "settings"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "gain", "savings", "days", "chart", "modes", "settings"];
 
 const I18N = {
   fr: {
@@ -36,9 +36,9 @@ const I18N = {
     modeNames: { off: "Arrêt", grid_charge: "Charge réseau", smart: "Couplage intelligent", smart_charge: "Réserve (stocke le solaire)" },
     profiles: { cautious: "Prudent", balanced: "Équilibré", economical: "Économe" },
     ed: { name: "Titre", show_chart: "Afficher le graphique des 48 h", show_modes: "Afficher la frise des modes", show_settings: "Afficher les réglages rapides", show_days: "Afficher le plan du jour et du lendemain" },
-    nightActive: "Cette nuit : la batterie alimente la maison jusqu'à {floor} %, le soleil de demain la remplira",
-    nightKept: "Cette nuit : batterie gardée pour demain (besoin {need} kWh)",
-    nightKeptNoNeed: "Cette nuit : batterie gardée pour demain",
+    nightActive: "Heures creuses : la batterie fait de la place au soleil, jusqu'à {floor} %",
+    nightKept: "Heures creuses : batterie gardée pour les heures pleines (besoin {need} kWh)",
+    nightKeptNoNeed: "Heures creuses : batterie gardée pour les heures pleines",
     nightUnavailable: "Nuit sur batterie indisponible : pas de prévision solaire",
     redKept: "Énergie gardée pour le jour rouge probable du {day} ({kwh} kWh)",
     redKeptConfirmed: "Énergie gardée pour le jour rouge du {day} ({kwh} kWh)",
@@ -51,6 +51,8 @@ const I18N = {
     // v1.4.2 : confiance, marge automatique, ombres, neige
     conf: { learning: "Prévision en apprentissage ({n} jours comparés sur 14)", reliable: "Prévision fiable", medium: "Prévision moyenne", uncertain: "Prévision incertaine" },
     confErr: "erreur habituelle ±{e} kWh",
+    excluded: "Journées écartées : {list}",
+    excl: { weekend: "{n} sans heures pleines", snow: "{n} neige", announced: "{n} « Je cuisine » d'avant la 1.4.9", no_forecast: "{n} sans prévision", incomplete: "{n} incomplètes" },
     eveningLine: "Soir : {kwh} kWh prévus", eveningAnnounced: "cuisine annoncée", cookToday: "Je cuisine ce soir", cookTomorrow: "Je cuisine demain soir", cookCancel: "Annuler",
     cookStates: { planned: "pris en compte", too_late: "trop tard pour charger en heures creuses", off_peak: "soir en heures creuses : rien à stocker" }, cookCapped: "au-delà de la puissance des batteries, le réseau complète",
     marginLine: "Marge {kwh} kWh · couvre {n} jours sur 100 ({why})", marginFixed: "Marge {kwh} kWh (fixe, en apprentissage)",
@@ -68,11 +70,12 @@ const I18N = {
     truncated: "jusqu'à {t} (fin des prévisions)", dayStart: "Début de journée", dayStarts: { off_peak_end: "Fin des HC", off_peak_start: "Début des HC", midnight: "Minuit", fixed: "Heure fixe" },
     help: {
       plan: "Ce que le Chef d'orchestre a décidé pour la prochaine nuit : charger au réseau en heures creuses, ou non, et pourquoi. Touchez le bloc pour le détail.",
-      nightActive: "Demain, le soleil prévu remplira la batterie. Elle peut donc alimenter la maison cette nuit, en gardant de quoi couvrir les heures pleines de demain avant le soleil, avec une marge.",
-      nightKept: "La batterie ne descend pas cette nuit : le soleil de demain ne suffira pas à la remplir, et son énergie vaut plus en heures pleines.",
+      nightActive: "Le soleil prévu ne rentrerait pas entièrement dans la batterie et partirait sur le réseau. Elle alimente donc la maison en heures creuses, juste de quoi lui faire de la place, en gardant toujours de quoi couvrir les prochaines heures pleines avec une marge.",
+      nightKept: "La batterie ne descend pas en heures creuses : le soleil prévu tient dans la place qui reste. La vider maintenant obligerait à racheter ce kWh au réseau plus tard, avec les pertes et l'usure ; son énergie vaut plus en heures pleines.",
       redDay: "Tarifs annonce un jour rouge Tempo (confirmé, ou probable d'après les prévisions) dans les 2 jours ouvrés. En heures pleines bleues ou blanches, la batterie s'arrête de décharger à ce niveau, pour rendre son énergie pendant le rouge, bien plus cher. Le soleil attendu d'ici là est déduit, pour ne pas en perdre. Un rouge probable ne fait jamais charger au réseau ; si le rouge n'est pas confirmé la veille, tout revient à la normale.",
       efficiency: "Mesuré sur 30 jours côté prise : ce qui ressort vers la maison pour ce qui est entré du réseau. Si les compteurs ne le permettent pas, mesuré sur 90 jours en tenant compte du niveau de charge au début et à la fin : « provisoire » dès 1,5 fois la capacité chargée, mesure ordinaire dès 3 fois. Sans mesure fiable (hors 60 à 95 %), le rendement saisi est utilisé.",
       wear: "Le coût d'usure par kWh rendu, lu dans la Rentabilité solaire ou saisi, ajouté au coût d'une recharge.",
+      excluded: "Une journée n'est pas comparée quand elle n'a pas d'heures pleines (week-end tout en heures creuses), quand la neige a couvert les panneaux, quand sa prévision a été effacée et ne peut pas être rejouée, ou quand le réel est incomplet. Une mise à jour n'efface pas l'apprentissage : ce qui peut se relire dans les statistiques est reconstruit.",
       confidence: "Chaque soir, le Chef garde sa prévision de la journée suivante, puis la compare au réel. La note vient de l'erreur sur le besoin des heures pleines que 9 jours sur 10 n'ont pas dépassée, sur les 30 dernières journées de la même saison : fiable sous 15 % du besoin ou 0,5 kWh, incertaine au-delà de 35 % et 1,5 kWh.",
       margin: "Marge ajoutée au besoin des heures pleines : l'erreur que N jours sur 100 n'ont pas dépassée. N est calculé chaque soir : un kWh qui manque s'achète en heures pleines ; un kWh chargé en trop ne perd que le rendement, sauf si le soleil de demain remplit la batterie (il prend alors la place du solaire gratuit). Prudent : 10 points de plus ; économe : 10 de moins. Les 14 premiers jours, marge fixe.",
       evening: "Un four ou des plaques ne servent pas tous les soirs : le Chef ne peut pas deviner lesquels. Annoncez-le avant la charge de nuit et il stockera de quoi cuisiner au prix des heures creuses. Annoncé après, il ne charge jamais au prix fort. La quantité est apprise sur vos soirs chargés (1,5 kWh au départ) ; changez-la si besoin. Au-delà de la puissance des batteries, le réseau complète. L'annonce expire à la fin du soir.",
@@ -109,9 +112,9 @@ const I18N = {
     modeNames: { off: "Off", grid_charge: "Grid charge", smart: "Smart matching", smart_charge: "Reserve (stores solar)" },
     profiles: { cautious: "Cautious", balanced: "Balanced", economical: "Economical" },
     ed: { name: "Title", show_chart: "Show the 48 h chart", show_modes: "Show the mode strip", show_settings: "Show quick settings", show_days: "Show the plan for today and tomorrow" },
-    nightActive: "Tonight: the battery powers the house down to {floor} %, tomorrow's sun will refill it",
-    nightKept: "Tonight: battery kept for tomorrow (need {need} kWh)",
-    nightKeptNoNeed: "Tonight: battery kept for tomorrow",
+    nightActive: "Off-peak: the battery makes room for the sun, down to {floor} %",
+    nightKept: "Off-peak: battery kept for peak hours (need {need} kWh)",
+    nightKeptNoNeed: "Off-peak: battery kept for peak hours",
     nightUnavailable: "Night on battery unavailable: no solar forecast",
     redKept: "Energy kept for the probable red day on {day} ({kwh} kWh)",
     redKeptConfirmed: "Energy kept for the red day on {day} ({kwh} kWh)",
@@ -124,6 +127,8 @@ const I18N = {
     // v1.4.2: confidence, automatic margin, shade, snow
     conf: { learning: "Forecast learning ({n} of 14 days compared)", reliable: "Reliable forecast", medium: "Average forecast", uncertain: "Uncertain forecast" },
     confErr: "usual error ±{e} kWh",
+    excluded: "Days left out: {list}",
+    excl: { weekend: "{n} without peak hours", snow: "{n} snow", announced: "{n} \"I'm cooking\" before 1.4.9", no_forecast: "{n} without forecast", incomplete: "{n} incomplete" },
     eveningLine: "Evening: {kwh} kWh expected", eveningAnnounced: "cooking announced", cookToday: "I'm cooking this evening", cookTomorrow: "I'm cooking tomorrow evening", cookCancel: "Cancel",
     cookStates: { planned: "taken into account", too_late: "too late to charge off-peak", off_peak: "off-peak evening: nothing to store" }, cookCapped: "above the batteries' power, the grid completes",
     marginLine: "Margin {kwh} kWh · covers {n} days out of 100 ({why})", marginFixed: "Margin {kwh} kWh (fixed, learning)",
@@ -141,11 +146,12 @@ const I18N = {
     truncated: "until {t} (end of forecast)", dayStart: "Day start", dayStarts: { off_peak_end: "End of off-peak", off_peak_start: "Start of off-peak", midnight: "Midnight", fixed: "Fixed time" },
     help: {
       plan: "What the Energy conductor decided for the next night: charge from the grid during off-peak hours or not, and why. Tap the block for details.",
-      nightActive: "Tomorrow's forecast sun will refill the battery. It can therefore power the house tonight, keeping enough to cover tomorrow's peak hours before the sun, with a margin.",
-      nightKept: "The battery does not go down tonight: tomorrow's sun will not be enough to refill it, and its energy is worth more at peak hours.",
+      nightActive: "The expected sun would not fit entirely in the battery and would go to the grid. So it powers the house during off-peak hours, just enough to make room, always keeping enough for the next peak hours with a margin.",
+      nightKept: "The battery does not go down during off-peak hours: the expected sun fits in the room left. Emptying it now would mean buying that kWh back from the grid later, with losses and wear; its energy is worth more at peak hours.",
       redDay: "Tarifs announces a Tempo red day (confirmed, or probable from the forecasts) within 2 working days. During blue or white peak hours, the battery stops discharging at this level, to give its energy back during the much more expensive red day. The sun expected until then is deducted so none is lost. A probable red day never triggers a grid charge; if it is not confirmed the day before, everything goes back to normal.",
       efficiency: "Measured at the plug over 30 days: what comes out to the house for what came in from the grid. If the meters do not allow it, measured over 90 days taking the charge level at the start and the end into account: \"provisional\" from 1.5 times the capacity charged, regular measurement from 3 times. Without a reliable measurement (outside 60 to 95 %), the entered efficiency is used.",
       wear: "The wear cost per kWh delivered, read from Solar payback or entered, added to the cost of a charge.",
+      excluded: "A day is not compared when it has no peak hours (weekend all off-peak), when snow covered the panels, when its forecast was erased and cannot be replayed, or when the actual data is incomplete. An update does not erase learning: whatever can be read again from the statistics is rebuilt.",
       confidence: "Every evening the conductor keeps its forecast for the next day, then compares it with reality. The rating comes from the peak-hour need error that 9 days out of 10 did not exceed, over the last 30 days of the same season: reliable below 15 % of the need or 0.5 kWh, uncertain above 35 % and 1.5 kWh.",
       margin: "Margin added to the peak-hour need: the error that N days out of 100 did not exceed. N is computed every evening: a missing kWh is bought at peak price; an extra charged kWh only loses the efficiency, unless tomorrow's sun fills the battery (it then takes the place of free solar). Cautious: 10 points more; economical: 10 less. The first 14 days, fixed margin.",
       evening: "An oven or a hob is not used every evening, and the conductor cannot guess which ones. Announce it before the night charge and it will store enough to cook at the off-peak price. Announced later, it never charges at peak price. The amount is learned from your busy evenings (1.5 kWh at first); change it if needed. Above the batteries' power, the grid completes. The announcement expires at the end of the evening.",
@@ -398,6 +404,12 @@ class ChefOrchestreCard extends HTMLElement {
       let txt = c(t.conf[conf.note] || conf.note, { n: conf.days ?? 0 });
       if (conf.note !== "learning" && conf.error_90 != null) txt += ` · ${c(t.confErr, { e: this._nf(conf.error_90, 1) })}`;
       out.push(`<div class="pl"><ha-icon icon="mdi:target"></ha-icon><span>${esc(txt)}${ib("confidence")}</span></div>${hp("confidence")}`);
+      // v1.4.9 (N2f) : pourquoi des journées ne sont pas comparées
+      const ex = Object.entries(conf.excluded || {}).filter(([, n]) => n > 0);
+      if (ex.length) {
+        const list = ex.map(([k, n]) => c((t.excl || {})[k] || k, { n })).join(", ");
+        out.push(`<div class="pl"><ha-icon icon="mdi:calendar-remove"></ha-icon><span>${esc(c(t.excluded, { list }))}${ib("excluded")}</span></div>${hp("excluded")}`);
+      }
     }
     if (a.margin_kwh != null) {
       const txt = a.margin_source === "adaptive"

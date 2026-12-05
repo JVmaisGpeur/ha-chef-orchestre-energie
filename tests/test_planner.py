@@ -362,14 +362,14 @@ def test_p1_forcer_la_nuit_desactive_p1():
     assert plan.night_on_battery == "off"
 
 
-def test_p1_week_end_garde_la_reserve_seulement():
-    # Samedi : tout en HC, aucune heure pleine dans l'horizon -> on garde la réserve (2 kWh)
+def test_p1_week_end_sans_soleil_la_batterie_garde_tout():
+    # v1.4.9 (N1) : samedi tout en HC, pas de soleil -> rien ne déborderait : la batterie
+    # garde son énergie pour les prochaines heures pleines (avant : elle se vidait jusqu'à
+    # la réserve, énergie rachetée ensuite au réseau avec les pertes)
     start = datetime(2026, 11, 28, 20, 0, tzinfo=TZ)
     plan = P.compute_plan(build(start=start, hc_hours=lambda t: True, hours=24), bat(soc=90), P1)
-    assert plan.night_on_battery == "active"
-    floors = [sp.floor_soc for sp in plan.steps if sp.floor_soc is not None]
-    assert floors and all(abs(f - (10 + 2.0 / 12 * 100)) < 0.6 for f in floors)
-    assert min(sp.soc for sp in plan.steps) >= 10 + 2.0 / 12 * 100 - 0.6
+    assert plan.night_on_battery == "kept"
+    assert all(sp.discharge_kwh == 0 for sp in plan.steps)
 
 
 def test_p1_reserve_r1_remplacee_par_le_plancher():

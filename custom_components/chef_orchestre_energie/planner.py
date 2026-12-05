@@ -292,6 +292,37 @@ def night_floors(
     return floors
 
 
+def solar_room_floors(base: list[StepPlan], b: Battery, s: Settings) -> list[float | None]:
+    """N1 (v1.4.9) : énergie à garder à chaque pas d'heures creuses pour que la nuit sur
+    batterie ne vide que ce que le soleil ferait déborder.
+
+    `base` : le plan SANS nuit sur batterie. Au pas k, la batterie aurait l'énergie e_k ;
+    le surplus solaire qui ne rentrerait pas (débordement) d'ici à ce qu'elle se vide
+    d'elle-même est la place qu'il vaut la peine de faire. Au-delà d'une batterie vide,
+    la place faite maintenant ne sert plus. Vider davantage, c'est racheter plus tard au
+    réseau ce kWh, avec les pertes et l'usure.
+    None : pas un pas d'heures creuses.
+    """
+    eta = math.sqrt(min(max(s.efficiency, 0.3), 1.0))
+    cap = b.capacity_kwh
+    if not cap:
+        return [None] * len(base)
+    e0 = min(cap * (b.soc - b.soc_min) / 100, b.range_kwh)
+    energy = [cap * (sp.soc - b.soc_min) / 100 for sp in base]
+    out: list[float | None] = [None] * len(base)
+    for k, sp in enumerate(base):
+        if not sp.off_peak:
+            continue
+        spill = 0.0
+        for j in range(k, len(base)):
+            spill += base[j].overflow_kwh
+            if energy[j] <= 1e-3 and base[j].overflow_kwh <= 0:
+                break
+        e_k = e0 if k == 0 else energy[k - 1]
+        out[k] = max(0.0, e_k - spill * eta)
+    return out
+
+
 def red_hold_floors(
     steps: list[Step], eligible: list[bool], end: int, keep_kwh: float, efficiency: float, e_range: float
 ) -> list[float | None]:
@@ -493,6 +524,12 @@ def compute_plan(
     floors = None
     if s.night_on_battery and override is None and plan.state != PLAN_CHARGE:
         floors = night_floors(steps, s, e_range, b.max_discharge_w)
+        # N1 (v1.4.9) : seulement ce que le soleil ferait déborder
+        base = _build_steps(plan, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, None, hold)
+        floors = [
+            None if f is None else max(f, r or 0.0)
+            for f, r in zip(floors, solar_room_floors(base, b, s))
+        ]
         plan.next_peak_need_kwh = peak_need(steps, cs, s, e_range, b.max_discharge_w)
         if floors[ws] is not None:
             plan.night_floor_soc = round(b.soc_min + floors[ws] / b.capacity_kwh * 100, 1)
