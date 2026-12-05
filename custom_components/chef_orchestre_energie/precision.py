@@ -286,8 +286,10 @@ class PrecisionMixin:
                 steps, local, date.fromisoformat(key), ann, self.usages.learned,
                 margin_fraction, battery.max_discharge_w, step_h,
             )
-            # N2d (v1.4.9) : la journée reste comparable, sans l'énergie annoncée
-            self.journal.set_extra_real(date.fromisoformat(key), self.evenings[key].extra_kwh)
+            # N2d (v1.4.9) : la journée reste comparable, sans l'énergie annoncée. La quantité
+            # annoncée en entier : la part ajoutée au plan (extra_kwh) retombe à 0 une fois le
+            # soir passé, et la prévision du soir, enregistrée avant les annonces, n'en a rien.
+            self.journal.set_extra_real(date.fromisoformat(key), self.evenings[key].asked_kwh)
         day = today if any(
             t.date() == today and t.hour >= EVENING_HOURS.start and not st.off_peak for t, st in zip(local, steps)
         ) else today + timedelta(days=1)

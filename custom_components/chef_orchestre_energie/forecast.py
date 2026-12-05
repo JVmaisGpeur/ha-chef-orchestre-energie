@@ -96,8 +96,8 @@ class DayRecord:
     need_real: float | None = None
     snow: bool = False
     announced: bool = False  # v1.4.5 : « Je cuisine »
-    # N2d (v1.4.9) : énergie annoncée ajoutée au plan. La prévision du soir est enregistrée
-    # AVANT les annonces : elle ne la contient jamais.
+    # N2d (v1.4.9) : énergie annoncée (« Je cuisine », en entier). La prévision du soir est
+    # enregistrée AVANT les annonces : elle ne la contient jamais.
     extra_real: float | None = None
     replayed: bool = False  # N2e : prévision de consommation rejouée après coup
     closed: bool = False
