@@ -158,7 +158,7 @@ async def test_assistant_et_chargement(hass: HomeAssistant) -> None:
     diag = await async_get_config_entry_diagnostics(hass, entry)
     texte = json.dumps(diag)
     assert {"journal", "consumption_profile", "solar", "efficiency", "plan", "sources"} <= set(diag)
-    assert diag["version"] == "1.4.8" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
+    assert diag["version"] == "1.4.9" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
     assert dev not in texte and "batterie_test" not in texte and "puissance_tableau" not in texte
 
     # Une seule installation
