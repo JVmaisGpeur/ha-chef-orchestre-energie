@@ -77,9 +77,9 @@ def test_jamais_sous_l_ancien_plancher():
             assert sp.floor_soc >= round(b.soc_min + old[k] / b.capacity_kwh * 100, 1) - 0.1
 
 
-def _sp(off_peak, soc, overflow=0.0):
+def _sp(off_peak, soc, overflow=0.0):  # batterie de 10 kWh, SOC min 0
     return P.StepPlan(datetime(2026, 6, 1, tzinfo=TZ), P.MODE_OFF, soc, 0.2, 0.1, 0.0,
-                      overflow_kwh=overflow, off_peak=off_peak)
+                      overflow_kwh=overflow, off_peak=off_peak, energy_kwh=soc / 10)
 
 
 def test_debordement_apres_une_batterie_vide_ne_compte_pas():
@@ -114,8 +114,8 @@ def test_migration_v2_relit_les_journees_au_saut_et_recalcule_le_pic():
         "2026-12-02": {"day": "2026-12-02", "need_prev": 3.0, "need_real": 900.0, "consumption_real": 6100.0,
                        "solar_real": 6001.2, "solar_hours_real": bad, "hp_hours": HP, "closed": True}}}
     j = F.Journal(v2)
-    assert j.migrated == ["2->3"]
-    assert j.rebuild == {"2026-12-02"} and j.days["2026-12-02"].need_real is None
+    assert j.migrated[0] == "2->3"
+    assert "2026-12-02" in j.rebuild and j.days["2026-12-02"].need_real is None
     assert j.days["2026-12-01"].need_real == 2.5  # journée saine : intacte
     assert j.peak_kwh == 1.1
 

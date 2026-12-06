@@ -362,3 +362,16 @@ def replay_hours(
     profile = ConsumptionProfile(daily_kwh_fallback)
     profile.learn([(ts, v) for ts, v in samples if ts < day_start], weeks=weeks)
     return [profile.hour_kwh(day_start + timedelta(hours=h)) for h in range(24)]
+
+
+def fill_missing_hours(values: list[float | None]) -> list[float]:
+    """v1.4.10 : une heure sans relevé (saut de compteur écarté, coupure) prend la moyenne de
+    ses voisines au lieu de 0 : un 0 ferait croire à une ombre ou à une maison éteinte."""
+    out: list[float] = []
+    for h, v in enumerate(values):
+        if v is not None:
+            out.append(v)
+            continue
+        near = [values[k] for k in (h - 1, h + 1) if 0 <= k < len(values) and values[k] is not None]
+        out.append(sum(near) / len(near) if near else 0.0)
+    return out

@@ -150,6 +150,7 @@ class StepPlan:
     off_peak: bool = False
     overflow_kwh: float = 0.0  # surplus solaire qui ne rentre plus (batterie pleine)
     floor_soc: float | None = None  # P1 : plancher de la nuit sur batterie sur ce pas (SOC %)
+    energy_kwh: float = 0.0  # v1.4.10 : énergie simulée en fin de pas (au-dessus du SOC min), non arrondie
 
 
 @dataclass
@@ -308,7 +309,9 @@ def solar_room_floors(base: list[StepPlan], b: Battery, s: Settings) -> list[flo
     if not cap:
         return [None] * len(base)
     e0 = min(cap * (b.soc - b.soc_min) / 100, b.range_kwh)
-    energy = [cap * (sp.soc - b.soc_min) / 100 for sp in base]
+    # v1.4.10 : énergie non arrondie ; avec le SOC arrondi à 0,1 %, le plancher tombait un
+    # peu sous l'énergie réelle et le mode changeait à chaque quart d'heure
+    energy = [sp.energy_kwh for sp in base]
     out: list[float | None] = [None] * len(base)
     for k, sp in enumerate(base):
         if not sp.off_peak:
@@ -704,6 +707,7 @@ def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floor
                 profitable=worth[k],
                 off_peak=st.off_peak,
                 floor_soc=floor_soc,
+                energy_kwh=e,
             )
         )
     return out

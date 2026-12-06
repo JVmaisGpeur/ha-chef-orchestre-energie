@@ -30,7 +30,7 @@ from .const import (
     PROFILES,
     SNOW_ACTIONS,
 )
-from .consumption import WEEKDAY, day_type, replay_hours
+from .consumption import WEEKDAY, day_type, fill_missing_hours, replay_hours
 from .forecast import (
     SMOOTH_READS,
     Blend,
@@ -86,14 +86,14 @@ WEATHER_TICK = timedelta(hours=1)
 
 
 def _hours_by_day(series: dict[datetime, float]) -> dict[date, list[float]]:
-    """Valeurs horaires regroupées par jour local, 24 cases (heure locale)."""
-    out: dict[date, list[float]] = defaultdict(lambda: [0.0] * 24)
-    seen: dict[date, set[int]] = defaultdict(set)
+    """Valeurs horaires regroupées par jour local, 24 cases (heure locale). Une journée à
+    une heure manquante est gardée, l'heure complétée par ses voisines (v1.4.10)."""
+    out: dict[date, list[float | None]] = defaultdict(lambda: [None] * 24)
     for ts, v in series.items():
         lt = dt_util.as_local(ts)
-        out[lt.date()][lt.hour] += max(0.0, v)
-        seen[lt.date()].add(lt.hour)
-    return {d: v for d, v in out.items() if len(seen[d]) >= 23}
+        cur = out[lt.date()][lt.hour]
+        out[lt.date()][lt.hour] = (cur or 0.0) + max(0.0, v)
+    return {d: fill_missing_hours(v) for d, v in out.items() if sum(x is not None for x in v) >= 23}
 
 
 def _image_white(content: bytes, zones: list[Zone]) -> dict[str, tuple[float | None, str | None]]:

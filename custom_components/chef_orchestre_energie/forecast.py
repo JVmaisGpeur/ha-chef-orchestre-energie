@@ -23,7 +23,8 @@ from datetime import date
 from statistics import median
 
 JOURNAL_DAYS = 400
-JOURNAL_VERSION = 3  # v1.4.9 : sauts de compteur écartés (v1.4.4 : heures corrigées)
+JOURNAL_VERSION = 4  # v1.4.10 : heure manquante complétée (v1.4.9 : sauts écartés)
+REBUILD_RECENT_DAYS = 35  # v1.4.10 : journées encore dans les statistiques lues chaque nuit
 MAX_HOUR_KWH = 36.0  # N2a : au-delà, une heure est un saut de compteur (même règle que le profil)
 SNOW_CLEAR_SHARE = 0.8  # N2c : neige sans effet si les panneaux ont produit 80 % de la prévision brute
 COMPARABLE_DAYS = 30
@@ -355,8 +356,16 @@ def replay_need(rec: DayRecord, consumption_hours: list[float]) -> None:
     rec.replayed = True
 
 
+def _migrate_3_to_4(journal: Journal) -> None:
+    """v1.4.10 : une heure sans relevé comptait 0 (soleil comme consommation). Les journées
+    récentes, encore lisibles dans les statistiques, sont relues ; rien n'est effacé en
+    attendant."""
+    closed = sorted(k for k, r in journal.days.items() if r.closed)
+    journal.rebuild |= set(closed[-REBUILD_RECENT_DAYS:])
+
+
 # Une fonction par version : MIGRATIONS[v] fait passer le journal de v à v + 1
-MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3}
+MIGRATIONS = {1: _migrate_1_to_2, 2: _migrate_2_to_3, 3: _migrate_3_to_4}
 
 
 # ------------------------------------------------------------------ D3 : solaire mélangé

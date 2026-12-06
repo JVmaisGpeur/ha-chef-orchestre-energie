@@ -82,7 +82,7 @@ During off-peak hours without grid charging (at night, and the whole weekend wit
 
 ### Learning kept across versions
 
-The forecast journal, solar level and shade, and the consumption profile survive updates. The journal is only migrated when its format changes, and whatever can be read again from the statistics is rebuilt. Since v1.4.9: counter jumps (more than 36 kWh in one hour) are ignored and the affected days re-read; a "snow" day still counts when the panels produced at least 80 % of the raw forecast; an "I'm cooking" day still counts, without the announced energy; a day whose forecast was erased by a migration is replayed from the data before that day; the confidence sensor exposes `excluded` (days left out, by reason), shown on the card.
+The forecast journal, solar level and shade, and the consumption profile survive updates. The journal is only migrated when its format changes, and whatever can be read again from the statistics is rebuilt. Since v1.4.9: counter jumps (more than 36 kWh in one hour) are ignored and the affected days re-read, a missing hour taking the mean of its neighbours (v1.4.10); a "snow" day still counts when the panels produced at least 80 % of the raw forecast; an "I'm cooking" day still counts, without the announced energy; a day whose forecast was erased by a migration is replayed from the data before that day; the confidence sensor exposes `excluded` (days left out, by reason), shown on the card.
 
 ### Min and max SOC (reserve)
 

@@ -107,7 +107,7 @@ Simulation sur les données réelles de mars à novembre 2026 (offre avec week-e
 
 Le journal des prévisions, le niveau et les ombres du solaire et le profil de consommation sont gardés lors d'une mise à jour. Le journal n'est migré que si son format change, et ce qui se relit dans les statistiques est reconstruit au lieu d'être perdu. Depuis la v1.4.9 :
 
-- un saut de compteur (plus de 36 kWh en une heure, par exemple une remise à zéro suivie d'un retour au total) est écarté ; l'heure manque au lieu d'être fausse, et les journées touchées sont relues ;
+- un saut de compteur (plus de 36 kWh en une heure, par exemple une remise à zéro suivie d'un retour au total) est écarté et les journées touchées sont relues ; une heure sans relevé prend la moyenne de ses voisines (v1.4.10) ;
 - une journée marquée « neige » reste comparée si les panneaux ont produit au moins 80 % de la prévision brute ;
 - une journée « Je cuisine » reste comparée, sans l'énergie annoncée ;
 - une journée dont la prévision a été effacée par une migration est rejouée : profil appris sur les seules données d'avant cette journée, prévision solaire gardée ce soir-là (attribut `replayed` dans les diagnostics) ;

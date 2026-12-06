@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.10 – 06/12/2026
+
+Deux corrections vues sur la première nuit en 1.4.9.
+
+- **Plus de changement de mode inutile au plancher** : quand la batterie était pile à son plancher de nuit sur batterie, le SOC arrondi à 0,1 % la faisait passer juste au-dessus ; le mode alternait entre `smart` et `smart_charge` à chaque quart d'heure (une commande aux batteries à chaque fois, pour une énergie infime). Le plancher est maintenant calculé sur l'énergie simulée non arrondie.
+- **Heure manquante complétée** : une journée à laquelle il manque une heure de relevé (saut de compteur écarté, coupure) gardait 0 pour cette heure, en soleil comme en consommation, ce qui aurait fait croire à une ombre et sous-estimé le besoin. L'heure prend maintenant la moyenne de ses voisines. Journal version 4 : les 35 dernières journées fermées sont relues dans les statistiques.
+
 ## 1.4.9 – 05/12/2026
 
 Ne plus vider la batterie pour rien, ne plus perdre de journées d'apprentissage.

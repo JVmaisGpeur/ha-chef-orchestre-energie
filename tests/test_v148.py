@@ -177,7 +177,7 @@ def test_migration_v1_reconstruit_le_reel():
         "masks": {"11": [1.0] * 24}}
     j = F.Journal(v1)
     rec = j.days["2026-11-20"]
-    assert j.migrated == ["1->2", "2->3"] and "2026-11-20" in j.rebuild
+    assert j.migrated[:2] == ["1->2", "2->3"] and "2026-11-20" in j.rebuild
     assert rec.need_prev is None and rec.need_real is None and rec.solar_real == 2.0 and j.masks == {}
     assert F.Journal(j.dump()).rebuild == {"2026-11-20"}  # gardé jusqu'à la relecture
     per = 6.4 / len(HP)
@@ -191,7 +191,7 @@ def test_migration_v1_reconstruit_le_reel():
 
 
 def test_journal_a_jour_rien_efface():
-    v3 = {"version": 3, "days": {"2026-11-20": {
+    v3 = {"version": F.JOURNAL_VERSION, "days": {"2026-11-20": {
         "day": "2026-11-20", "need_prev": 5.0, "need_real": 4.0, "hp_hours": HP, "closed": True}}}
     j = F.Journal(v3)
     assert not j.migrated and not j.rebuild and j.days["2026-11-20"].need_error == -1.0
