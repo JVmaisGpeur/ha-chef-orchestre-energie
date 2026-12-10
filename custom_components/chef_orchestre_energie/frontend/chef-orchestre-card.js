@@ -12,7 +12,7 @@
 const CARD_VERSION = "1.4.7";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "gain", "savings", "days", "chart", "modes", "settings"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "ev", "gain", "savings", "days", "chart", "modes", "settings"];
 
 const I18N = {
   fr: {
@@ -54,6 +54,7 @@ const I18N = {
     excluded: "Journées écartées : {list}",
     excl: { weekend: "{n} sans heures pleines", snow: "{n} neige", announced: "{n} « Je cuisine » d'avant la 1.4.9", no_forecast: "{n} sans prévision", incomplete: "{n} incomplètes" },
     eveningLine: "Soir : {kwh} kWh prévus", eveningAnnounced: "cuisine annoncée", cookToday: "Je cuisine ce soir", cookTomorrow: "Je cuisine demain soir", cookCancel: "Annuler",
+    evLine: "Voiture : {what} de {a} à {b}", evScheduled: "charge programmée", evCharging: "charge en cours", evKwh: "{kwh} kWh", evGuess: "durée supposée", evBattery: "{kwh} kWh gardés dans les batteries",
     cookStates: { planned: "pris en compte", too_late: "trop tard pour charger en heures creuses", off_peak: "soir en heures creuses : rien à stocker" }, cookCapped: "au-delà de la puissance des batteries, le réseau complète",
     marginLine: "Marge {kwh} kWh · couvre {n} jours sur 100 ({why})", marginFixed: "Marge {kwh} kWh (fixe, en apprentissage)",
     whyStock: "le soleil ne remplira pas la batterie demain", whySolar: "le soleil remplira la batterie demain",
@@ -78,6 +79,7 @@ const I18N = {
       excluded: "Une journée n'est pas comparée quand elle n'a pas d'heures pleines (week-end tout en heures creuses), quand la neige a couvert les panneaux, quand sa prévision a été effacée et ne peut pas être rejouée, ou quand le réel est incomplet. Une mise à jour n'efface pas l'apprentissage : ce qui peut se relire dans les statistiques est reconstruit.",
       confidence: "Chaque soir, le Chef garde sa prévision de la journée suivante, puis la compare au réel. La note vient de l'erreur sur le besoin des heures pleines que 9 jours sur 10 n'ont pas dépassée, sur les 30 dernières journées de la même saison : fiable sous 15 % du besoin ou 0,5 kWh, incertaine au-delà de 35 % et 1,5 kWh.",
       margin: "Marge ajoutée au besoin des heures pleines : l'erreur que N jours sur 100 n'ont pas dépassée. N est calculé chaque soir : un kWh qui manque s'achète en heures pleines ; un kWh chargé en trop ne perd que le rendement, sauf si le soleil de demain remplit la batterie (il prend alors la place du solaire gratuit). Prudent : 10 points de plus ; économe : 10 de moins. Les 14 premiers jours, marge fixe.",
+      ev: "Le Chef lit le suivi de charge de la voiture, s'il est installé : une charge programmée ou en cours entre dans son plan. En heures creuses, elle compte dans la puissance tirée du réseau : la recharge des batteries ralentit pour ne pas dépasser la puissance visée, et la nuit sur batterie ne vide pas les batteries dans la voiture. En heures pleines, l'énergie que les batteries peuvent fournir est gardée pour cette heure-là ; le reste vient du réseau. Si l'énergie à charger n'est pas connue, le Chef suppose 4 heures à 2,3 kW (« durée supposée »).",
       evening: "Un four ou des plaques ne servent pas tous les soirs : le Chef ne peut pas deviner lesquels. Annoncez-le avant la charge de nuit et il stockera de quoi cuisiner au prix des heures creuses. Annoncé après, il ne charge jamais au prix fort. La quantité est apprise sur vos soirs chargés (1,5 kWh au départ) ; changez-la si besoin. Au-delà de la puissance des batteries, le réseau complète. L'annonce expire à la fin du soir.",
       shade: "Les prévisions calculent une installation sans obstacle. Le Chef apprend, heure par heure et sur les jours ensoleillés, ce qu'un arbre, une cheminée ou le relief font perdre, et garde ce masque mois par mois pendant un an.",
       level: "Un écart stable avec la prévision, bien corrigé, est sans conséquence (le modèle météo du service peut être prudent en hiver). À vérifier une fois : puissance crête de chaque champ, inclinaison, orientation, taille de l'onduleur, amortissement du matin et du soir.",
@@ -130,6 +132,7 @@ const I18N = {
     excluded: "Days left out: {list}",
     excl: { weekend: "{n} without peak hours", snow: "{n} snow", announced: "{n} \"I'm cooking\" before 1.4.9", no_forecast: "{n} without forecast", incomplete: "{n} incomplete" },
     eveningLine: "Evening: {kwh} kWh expected", eveningAnnounced: "cooking announced", cookToday: "I'm cooking this evening", cookTomorrow: "I'm cooking tomorrow evening", cookCancel: "Cancel",
+    evLine: "Car: {what} from {a} to {b}", evScheduled: "scheduled charge", evCharging: "charging now", evKwh: "{kwh} kWh", evGuess: "assumed duration", evBattery: "{kwh} kWh kept in the batteries",
     cookStates: { planned: "taken into account", too_late: "too late to charge off-peak", off_peak: "off-peak evening: nothing to store" }, cookCapped: "above the batteries' power, the grid completes",
     marginLine: "Margin {kwh} kWh · covers {n} days out of 100 ({why})", marginFixed: "Margin {kwh} kWh (fixed, learning)",
     whyStock: "the sun will not fill the battery tomorrow", whySolar: "the sun will fill the battery tomorrow",
@@ -154,6 +157,7 @@ const I18N = {
       excluded: "A day is not compared when it has no peak hours (weekend all off-peak), when snow covered the panels, when its forecast was erased and cannot be replayed, or when the actual data is incomplete. An update does not erase learning: whatever can be read again from the statistics is rebuilt.",
       confidence: "Every evening the conductor keeps its forecast for the next day, then compares it with reality. The rating comes from the peak-hour need error that 9 days out of 10 did not exceed, over the last 30 days of the same season: reliable below 15 % of the need or 0.5 kWh, uncertain above 35 % and 1.5 kWh.",
       margin: "Margin added to the peak-hour need: the error that N days out of 100 did not exceed. N is computed every evening: a missing kWh is bought at peak price; an extra charged kWh only loses the efficiency, unless tomorrow's sun fills the battery (it then takes the place of free solar). Cautious: 10 points more; economical: 10 less. The first 14 days, fixed margin.",
+      ev: "The conductor reads the car's charge tracker, if installed: a scheduled or running charge enters its plan. Off-peak, it counts in the power drawn from the grid: battery charging slows down so as not to exceed the target power, and the night on battery does not empty the batteries into the car. At peak hours, the energy the batteries can supply is kept for that time; the rest comes from the grid. If the energy to charge is unknown, the conductor assumes 4 hours at 2.3 kW (“assumed duration”).",
       evening: "An oven or a hob is not used every evening, and the conductor cannot guess which ones. Announce it before the night charge and it will store enough to cook at the off-peak price. Announced later, it never charges at peak price. The amount is learned from your busy evenings (1.5 kWh at first); change it if needed. Above the batteries' power, the grid completes. The announcement expires at the end of the evening.",
       shade: "Forecasts compute an installation without obstacles. The conductor learns, hour by hour on sunny days, what a tree, a chimney or the terrain take away, and keeps this mask month by month for a year.",
       level: "A stable gap with the forecast, well corrected, has no consequence (the service's weather model can be cautious in winter). Worth checking once: peak power of each array, tilt, azimuth, inverter size, morning and evening damping.",
@@ -426,6 +430,19 @@ class ChefOrchestreCard extends HTMLElement {
       out.push(`<div class="pl"><ha-icon icon="mdi:stove"></ha-icon><span>${esc(head)}${ib("evening")}</span></div>${hp("evening")}
         <div class="sbtn">${one("today", t.cookToday)}${one("tomorrow", t.cookTomorrow)}
           <input type="number" id="cookkwh" min="0.1" max="20" step="0.1" value="${this._cookKwh ?? a.usage_learned_kwh ?? 1.5}"/><span class="cook">kWh</span></div>`);
+    }
+    // v1.4.11 : charges de voiture connues du suivi de charge
+    if (Array.isArray(a.ev_charges) && a.ev_charges.length) {
+      a.ev_charges.forEach((ch, i) => {
+        const parts = [c(t.evLine, {
+          what: ch.kind === "charging" ? t.evCharging : t.evScheduled,
+          a: this._time(new Date(ch.start), true), b: this._time(new Date(ch.end)),
+        })];
+        if (ch.energy_kwh != null) parts.push(c(t.evKwh, { kwh: this._nf(ch.energy_kwh, 1) }));
+        if (ch.estimated) parts.push(t.evGuess);
+        if (i === 0 && a.ev_battery_kwh > 0) parts.push(c(t.evBattery, { kwh: this._nf(a.ev_battery_kwh, 1) }));
+        out.push(`<div class="pl"><ha-icon icon="mdi:car-electric"></ha-icon><span>${esc(parts.join(" · "))}${i === 0 ? ib("ev") : ""}</span></div>${i === 0 ? hp("ev") : ""}`);
+      });
     }
     const sol = a.solar || {};
     if (Array.isArray(sol.shaded_hours) && sol.shaded_hours.length) {

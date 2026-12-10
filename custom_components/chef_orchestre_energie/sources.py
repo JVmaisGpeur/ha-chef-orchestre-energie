@@ -127,6 +127,17 @@ def platform_entities(hass: HomeAssistant, platform: str, key: str) -> list[str]
     ]
 
 
+def ev_vehicles(hass: HomeAssistant, domain: str, keys: tuple[str, ...]) -> list[dict[str, str]]:
+    """v1.4.11 : une entrée par voiture du suivi de charge ({translation_key: entity_id})."""
+    reg = er.async_get(hass)
+    devices = {
+        e.device_id
+        for e in reg.entities.values()
+        if e.platform == domain and e.translation_key == "en_charge" and e.device_id and e.disabled_by is None
+    }
+    return [find_entities(hass, domain, keys, device_id=d) for d in sorted(devices)]
+
+
 def sum_states(hass: HomeAssistant, entity_ids: list[str] | None) -> float | None:
     """Somme des états ; None si l'un manque (une somme partielle fausserait les écarts)."""
     if not entity_ids:

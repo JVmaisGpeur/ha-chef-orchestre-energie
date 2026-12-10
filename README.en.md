@@ -22,6 +22,7 @@ The conductor leads a small ecosystem of integrations that each work on their ow
 - **[Tarifs Électricité](https://github.com/JVmaisGpeur/ha-tarifs-electricite)**: current price and forecasts, off-peak hours, Tempo, subscribed power.
 - **[Zendure SolarFlow Local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local)**: the batteries, their measurements and their external control by a pilot.
 - **[F1ATB router](https://github.com/JVmaisGpeur/ha-routeur-f1atb)**: the solar router of the water tank, also drivable.
+- **[EV charge tracker](https://github.com/JVmaisGpeur/ha-ev-charge-tracker)** (optional): charging a car on a smart plug, and its scheduled charges.
 - **Solar payback** (coming): savings, payback and cost per kWh of the installation; it will give the conductor the battery wear cost.
 
 The conductor reads this data through the interface contracts published in each README, and it is the only one that drives the batteries and the router. A missing integration blocks nothing: the feature that depends on it is simply turned off, and the card says so.
@@ -158,6 +159,15 @@ Water heater, heat pump, EV… declared in the options with their power and, if 
 
 **Powered by the batteries** (yes by default): set "no" so a device, for example the water heater, is never powered by the batteries. While it runs, the conductor gives its power to Zendure ("Power not to cover"): the batteries cover the rest of the home, the device takes the sun or the grid. Its energy also leaves the need the evening plan asks the batteries to cover. Needs ha-zendure-solarflow-local 1.6.0 or newer and a running detection sensor.
 
+### Car: scheduled or running charge (v1.4.11)
+
+If the EV charge tracker is installed (1.5.0 or newer for scheduled charges), the conductor reads each car and puts its charge into the plan, without commanding the car:
+
+- **off-peak**, the charge counts in the power drawn from the grid, like a large appliance: battery charging slows down so as not to exceed the target power, and the night on battery does not empty the batteries into the car (at off-peak price, that energy would be bought back later with losses);
+- **at peak hours**, the energy the batteries can supply is kept for that time (it enters the night's need); above their power, the grid completes; the current sun covers the car first.
+
+The window runs from the start time to the end estimated by the tracker (energy ÷ learned power), never after the chosen end time. Without an estimate, the conductor assumes 2.3 kW, and 4 hours if the energy is unknown ("assumed duration"). An "EV" line entered among the large appliances is replaced by the tracker on those slots. Plan attribute `ev_charges` and a "Car" line on the card, with its "i". Without the tracker, nothing changes.
+
 ## F1ATB solar router
 
 With [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb), the conductor arbitrates between the water tank and the batteries. If that integration already has routers, the setup lists them directly, ticked: untick the ones not to drive. Each router kept becomes a large load the batteries do not power.
@@ -212,6 +222,7 @@ The conductor reads the other integrations only through their public contracts:
 
 - ha-tarifs-electricite (French keys): `tarifs_electricite.previsions` service, `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` sensors;
 - ha-zendure-solarflow-local (English keys): `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, and per battery `min_soc` and `soc_set` (without them the reserve is disabled with a Repairs alert);
+- EV charge tracker (`ev_charge_tracker` domain), if installed, by device and `translation_key`: `en_charge` (attribute `plug_power_entity`), `depart_programme` (≥ 1.5.0; attributes `end_time`, `energy_kwh`, `duration_min`, `power_w`), `energie_restante`, `duree_restante`, `arret_programme`;
 - ha-routeur-f1atb ≥ 1.1.0 (`f1atb_routeur` domain): `set_external_control` (key `mode` only) and `set_mode` (with `controller`) services; `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` entities (`load_power`, `on_slot_active`, `routing_power_threshold` read if present).
 
 The conductor's own technical keys (entities, values, attributes, services) are in English; displayed names are translated.

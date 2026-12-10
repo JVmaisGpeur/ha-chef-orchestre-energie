@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.11 – 10/12/2026
+
+Le Chef tient compte de la voiture.
+
+- **Charge de voiture dans le plan** : avec le suivi de recharge VE, une charge programmée (≥ 1.5.0) ou en cours entre dans le plan. En heures creuses, elle compte dans la puissance tirée du réseau : la recharge des batteries reste sous la puissance visée et la nuit sur batterie ne vide pas les batteries dans la voiture. En heures pleines, l'énergie que les batteries peuvent fournir est gardée pour cette heure-là. Fenêtre estimée par le suivi (énergie, durée, puissance), jamais après l'heure de fin ; sinon 2,3 kW et 4 heures supposés.
+- Attributs `ev_charges`, `ev_battery_kwh`, `ev_grid_kwh` du plan ; ligne « Voiture » sur la carte avec son « i ». Le plan est refait quand une charge est programmée, démarre ou s'arrête.
+- Sans suivi de charge, rien ne change. Une ligne « voiture » des gros consommateurs est remplacée par le suivi sur les créneaux qu'il connaît.
+
 ## 1.4.10 – 06/12/2026
 
 Deux corrections vues sur la première nuit en 1.4.9.

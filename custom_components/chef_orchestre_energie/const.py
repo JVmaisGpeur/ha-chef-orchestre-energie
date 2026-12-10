@@ -61,6 +61,10 @@ TARIFF_OPTIONAL_KEYS = ("prix_revente",)
 PAYBACK_DOMAIN = "solar_payback"
 PAYBACK_WEAR_KEY = "storage_cost"
 
+# v1.4.11 : suivi de charge VE (ha-ev-charge-tracker, facultatif), lu par translation_key
+EV_DOMAIN = "ev_charge_tracker"
+EV_KEYS = ("en_charge", "depart_programme", "energie_restante", "duree_restante", "arret_programme")
+
 # ha-routeur-f1atb (domaine f1atb_routeur) : contrat de pilotage externe
 ROUTER_DOMAIN = "f1atb_routeur"
 ROUTER_KEYS = (

@@ -22,6 +22,7 @@ Le Chef d'orchestre mène un petit écosystème d'intégrations qui fonctionnent
 - **[Tarifs Électricité](https://github.com/JVmaisGpeur/ha-tarifs-electricite)** : prix du moment et prévisions, heures creuses, Tempo, puissance souscrite.
 - **[Zendure SolarFlow Local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local)** : les batteries, leurs mesures et leur prise de main par un pilote.
 - **[Routeur F1ATB](https://github.com/JVmaisGpeur/ha-routeur-f1atb)** : le routeur solaire du ballon d'eau chaude, lui aussi pilotable.
+- **[Suivi de recharge VE](https://github.com/JVmaisGpeur/ha-ev-charge-tracker)** (facultatif) : la recharge d'une voiture sur une prise connectée, et ses charges programmées.
 - **Rentabilité solaire** (à venir) : économies, amortissement et prix du kWh de l'installation ; elle fournira au Chef d'orchestre le coût d'usure des batteries.
 
 Le Chef d'orchestre lit ces données par les contrats d'interface publiés dans chaque README, et il est le seul à commander les batteries et le routeur. Une intégration absente ne bloque rien : la fonction qui en dépend est simplement désactivée, et la carte le dit.
@@ -192,6 +193,15 @@ Chauffe-eau, PAC, VE… déclarés dans les options avec leur puissance, et si p
 
 **Alimenté par les batteries** (oui par défaut) : mettez « non » pour qu'un appareil, par exemple le chauffe-eau, ne soit jamais alimenté par les batteries. Quand il est en marche, le Chef d'orchestre indique sa puissance à Zendure (« Puissance à ne pas couvrir ») : les batteries couvrent le reste de la maison, l'appareil prend le solaire ou le réseau. Son énergie sort aussi du besoin que le plan du soir fait couvrir aux batteries. Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route.
 
+### Voiture : charge programmée ou en cours (v1.4.11)
+
+Si le suivi de recharge VE (1.5.0 ou plus récent pour les charges programmées) est installé, le Chef lit chaque voiture et met sa charge dans le plan, sans rien commander à la voiture :
+
+- **en heures creuses**, la charge compte dans la puissance tirée du réseau, comme un gros consommateur : la recharge des batteries ralentit pour ne pas dépasser la puissance visée, et la nuit sur batterie ne vide pas les batteries dans la voiture (au prix creux, ce serait de l'énergie rachetée plus tard avec des pertes) ;
+- **en heures pleines**, l'énergie que les batteries peuvent fournir est gardée pour cette heure-là (elle entre dans le besoin de la nuit) ; au-delà de leur puissance, le réseau complète ; le soleil du moment couvre d'abord la voiture.
+
+La fenêtre va de l'heure de début à la fin estimée par le suivi (énergie ÷ puissance apprise), jamais après l'heure de fin choisie. Sans estimation, le Chef suppose 2,3 kW, et 4 heures si l'énergie n'est pas connue (« durée supposée »). Une ligne « voiture » saisie dans les gros consommateurs est remplacée par le suivi sur ces créneaux. Attribut `ev_charges` du plan et ligne « Voiture » sur la carte, avec son « i ». Sans suivi de charge, rien ne change.
+
 ## Routeur solaire F1ATB
 
 Avec [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb), le Chef d'orchestre arbitre entre ballon et batteries. Si l'intégration a déjà des routeurs, l'assistant les liste directement, cochés : vous décochez ceux à ne pas piloter. Chaque routeur retenu devient un gros consommateur que les batteries n'alimentent pas.
@@ -251,6 +261,7 @@ Le Chef d'orchestre ne lit les autres intégrations que par leurs contrats publi
 
 - ha-tarifs-electricite (clés en français) : service `tarifs_electricite.previsions` (et son champ `couleurs_tempo` avec Tarifs ≥ 1.4.0), capteurs `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` ; `prix_revente` (≥ 1.2.0) s'il existe, 0 sinon ;
 - ha-zendure-solarflow-local (clés en anglais) : `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, et par batterie `min_soc` et `soc_set` (sans eux, la réserve est désactivée avec une alerte dans Réparations) ; en 1.6.0, `charge_power_limit`, `discharge_power_limit`, `excluded_power` et par batterie `calibrating`, détectés par leur présence ; compteurs `energy_charged`, `energy_discharged`, `energy_grid_input`, `energy_output_home` (rendement côté prise) ; en 1.7.0, `energy_charged_grid`, `energy_charged_solar`, `stored_energy_grid` (attribut `initial_share`), `stored_energy_solar` et `stored_solar_share`, facultatifs ;
+- Suivi de recharge VE (domaine `ev_charge_tracker`), s'il est installé, par appareil et `translation_key` : `en_charge` (attribut `plug_power_entity`), `depart_programme` (≥ 1.5.0 ; attributs `end_time`, `energy_kwh`, `duration_min`, `power_w`), `energie_restante`, `duree_restante`, `arret_programme` ;
 - Rentabilité solaire (domaine `solar_payback`), si elle est installée : `storage_cost` de chaque batterie (moyenne pondérée par l'attribut `usable_capacity`) ;
 - ha-routeur-f1atb ≥ 1.1.0 (domaine `f1atb_routeur`) : services `set_external_control` (clé `mode` seulement) et `set_mode` (avec `controller`) ; entités `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` (`load_power`, `on_slot_active`, `routing_power_threshold` lues si elles existent).
 

@@ -158,7 +158,7 @@ async def test_assistant_et_chargement(hass: HomeAssistant) -> None:
     diag = await async_get_config_entry_diagnostics(hass, entry)
     texte = json.dumps(diag)
     assert {"journal", "consumption_profile", "solar", "efficiency", "plan", "sources"} <= set(diag)
-    assert diag["version"] == "1.4.10" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
+    assert diag["version"] == "1.4.11" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
     assert dev not in texte and "batterie_test" not in texte and "puissance_tableau" not in texte
 
     # Une seule installation
@@ -271,4 +271,51 @@ async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
     conf = next(e for u, e in ents.items() if u.endswith("_forecast_confidence"))
     assert hass.states.get(conf) is not None
     assert hass.states.get(conf).attributes.get("note") == "learning"
+    await _decharger(hass, entry)
+
+
+async def test_v1411_charge_de_voiture_programmee(hass: HomeAssistant) -> None:
+    """v1.4.11 : une charge programmée du suivi de charge (fictif) entre dans le plan."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.chef_orchestre_energie.planner import Battery, Step
+
+    _environnement(hass)
+    entry = await _assistant(hass)
+    orch = entry.runtime_data
+    now = dt_util.now().replace(minute=0, second=0, microsecond=0)
+    steps = [Step(now + timedelta(minutes=15 * k), 0.075, 0.0, 0.2, True) for k in range(16)]
+    battery = Battery(10, 50)
+
+    # Sans suivi de charge : rien ne change
+    orch._apply_ev(steps, battery, now, 0.1)
+    assert orch.ev_attributes() == {"ev_charges": []} and all(s.loads_w == 0 for s in steps)
+
+    voiture = MockConfigEntry(domain="ev_charge_tracker", title="Exemple")
+    voiture.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=voiture.entry_id, identifiers={("ev_charge_tracker", "exemple")}, name="Exemple")
+    reg = er.async_get(hass)
+    start = now + timedelta(hours=1)
+    valeurs = {
+        ("binary_sensor", "en_charge"): ("off", {"plug_power_entity": None}),
+        ("sensor", "depart_programme"): (start.isoformat(), {
+            "target_soc": 80, "end_time": (start + timedelta(hours=7)).isoformat(),
+            "energy_kwh": 3.0, "duration_min": 90, "power_w": 2000}),
+    }
+    for (domain, key), (state, attrs) in valeurs.items():
+        ent = reg.async_get_or_create(
+            domain, "ev_charge_tracker", f"exemple_{key}", config_entry=voiture, device_id=dev.id,
+            translation_key=key, suggested_object_id=f"exemple_{key}")
+        hass.states.async_set(ent.entity_id, state, attrs)
+
+    orch._apply_ev(steps, battery, now, 0.1)
+    attrs = orch.ev_attributes()
+    assert len(attrs["ev_charges"]) == 1 and attrs["ev_charges"][0]["kind"] == "scheduled"
+    assert attrs["ev_grid_kwh"] == 3.0 and attrs["ev_battery_kwh"] == 0
+    charge = [s for s in steps if start <= s.start < start + timedelta(minutes=90)]
+    assert len(charge) == 6 and all(s.loads_w == 2000 for s in charge)
+    assert orch._loads_w(charge[0].start, now) >= 2000
     await _decharger(hass, entry)

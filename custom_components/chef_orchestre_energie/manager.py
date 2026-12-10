@@ -25,7 +25,11 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from . import sources as src
+from . import ev as ev_logic
 from .const import (
+    EV_DOMAIN,
+    EV_KEYS,
+    LOAD_KIND,
     BATTERY_DOMAIN,
     BATTERY_KEYS,
     BATTERY_MIN_VERSION,
@@ -310,6 +314,9 @@ class Orchestrator(PrecisionMixin):
         self._hygiene_window: datetime | None = None
         self._suspect_shown: list[str] | None = None  # R2 : réparation « SOC min égal à la réserve » affichée
         self._soc_checked: datetime | None = None  # dernier passage de _async_apply_soc
+        # v1.4.11 : charges de voiture connues du suivi (pas → W comptés dans le soutirage)
+        self._ev_loads: dict[datetime, float] = {}
+        self.ev_charges: list[dict[str, Any]] = []
         # v1.4.2 : journal, confiance, marge automatique, ombres, neige
         self._precision_init()
 
@@ -332,6 +339,9 @@ class Orchestrator(PrecisionMixin):
         ] + [self.battery_entities.get(k) for k in ("usable_capacity", "max_charge_power")]
         for load in self.cfg.get(CONF_LOADS) or []:
             watched += [load.get(LOAD_POWER_SENSOR), load.get(LOAD_STATE_ENTITY)]
+        # v1.4.11 : charge de voiture programmée, démarrée ou arrêtée
+        for car in src.ev_vehicles(hass, EV_DOMAIN, ("en_charge", "depart_programme")):
+            watched += list(car.values())
         watched = [w for w in watched if w]
         if watched:
             self._unsubs.append(async_track_state_change_event(hass, watched, self._on_change))
@@ -804,9 +814,79 @@ class Orchestrator(PrecisionMixin):
         self._issue("subscribed_power", kva is None, "subscribed_power_missing")
         return kva
 
+    def _ev_read(self, now: datetime) -> list[ev_logic.EvCharge]:
+        """v1.4.11 : charges programmées ou en cours, lues dans le suivi de charge (facultatif)."""
+        charges: list[ev_logic.EvCharge] = []
+        for car in src.ev_vehicles(self.hass, EV_DOMAIN, EV_KEYS):
+            main = self.hass.states.get(car.get("en_charge", ""))
+            if main is None:
+                continue
+            plan = self.hass.states.get(car.get("depart_programme", ""))
+            if plan is not None:
+                c = ev_logic.from_scheduled(car["depart_programme"], plan.state, dict(plan.attributes), dt_util.parse_datetime)
+                if c is not None and c.end > now:
+                    charges.append(c)
+            if main.state == "on":
+                stop = src.state_str(self.hass, car.get("arret_programme"))
+                plug = src.state_float(self.hass, main.attributes.get("plug_power_entity"))
+                c = ev_logic.from_charging(
+                    car["en_charge"], now,
+                    src.state_float(self.hass, car.get("energie_restante")),
+                    src.state_float(self.hass, car.get("duree_restante")),
+                    dt_util.parse_datetime(stop) if stop else None,
+                    plug,
+                )
+                if c is not None:
+                    charges.append(c)
+        return charges
+
+    def _apply_ev(self, steps: list[Step], battery: Battery, now: datetime, margin_fraction: float) -> None:
+        """v1.4.11 : les charges de voiture connues entrent dans le plan (voir ev.py)."""
+        self._ev_loads = {}
+        self.ev_charges = []
+        if not steps:
+            return
+        charges = self._ev_read(now)
+        if not charges:
+            return
+        step_h = STEP_MINUTES / 60
+        starts = [st.start for st in steps]
+        watts = ev_logic.watts_by_step(charges, starts, step_h)
+        applied = ev_logic.apply(steps, watts, margin_fraction, battery.max_discharge_w, step_h)
+        for st, w_raw, w_load in zip(steps, watts, applied.loads_w):
+            if w_raw > 0:
+                self._ev_loads[st.start] = w_load
+                st.loads_w = self._loads_w(st.start, now)
+        for c in charges:
+            self.ev_charges.append({
+                "entity_id": c.source,
+                "kind": c.kind,
+                "start": dt_util.as_local(c.start).isoformat(),
+                "end": dt_util.as_local(c.end).isoformat(),
+                "power_w": round(c.power_w),
+                "energy_kwh": None if c.energy_kwh is None else round(c.energy_kwh, 2),
+                "estimated": c.estimated,
+            })
+        self.ev_battery_kwh = applied.battery_kwh
+        self.ev_grid_kwh = applied.grid_kwh
+
+    def ev_attributes(self) -> dict[str, Any]:
+        """v1.4.11 : attributs du plan (vides sans suivi de charge)."""
+        if not self.ev_charges:
+            return {"ev_charges": []}
+        return {
+            "ev_charges": self.ev_charges,
+            "ev_battery_kwh": getattr(self, "ev_battery_kwh", 0.0),
+            "ev_grid_kwh": getattr(self, "ev_grid_kwh", 0.0),
+        }
+
     def _loads_w(self, when: datetime, now: datetime, exclude: str | None = None) -> float:
-        total = 0.0
+        # v1.4.11 : une charge de voiture connue du suivi remplace la ligne « voiture » saisie
+        ev_w = self._ev_loads.get(when)
+        total = ev_w or 0.0
         for load in self.cfg.get(CONF_LOADS) or []:
+            if ev_w is not None and load.get(LOAD_KIND) == "ev":
+                continue
             power = float(load.get(LOAD_POWER) or 0)
             running = False
             router = load.get(LOAD_ROUTER)
@@ -960,11 +1040,13 @@ class Orchestrator(PrecisionMixin):
         self._battery_range_kwh = battery.range_kwh
         # Chauffe des routeurs prévue cette nuit (plage ON), comptée dans le soutirage
         self._router_plan_windows(now)
+        self._ev_loads = {}  # v1.4.11 : recalculé plus bas, après la marge
         for st in steps:
             st.loads_w = self._loads_w(st.start, now)
         # v1.4.2 : journal du soir (Q1) et marge automatique du jour visé (Q3)
         prudence = self._precision_plan_inputs(steps, battery, now, periods)
         self._apply_usages(steps, battery, now, prudence)  # v1.4.5 (U2) : « Je cuisine »
+        self._apply_ev(steps, battery, now, prudence)  # v1.4.11 : charges de voiture connues
         red_hold = self._red_hold(steps, resp or {}, battery, prudence, now)  # v1.4.8 (D4)
         settings = Settings(
             efficiency=self.efficiency_used,
