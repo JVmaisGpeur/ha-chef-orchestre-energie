@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.12 – 13/12/2026
+
+Le Chef d'orchestre énergie devient **SEE – Superviseur d'énergie électrique**, et la charge complète se choisit.
+
+- **Charge complète à la date choisie** : date et heure de départ, depuis la carte, l'entité « Départ de la charge complète » ou le service `full_charge` (`when: scheduled`, `at`). C'est aussi la façon de reporter une charge automatique : d'ici là, il n'y en a plus. Une charge partie va jusqu'à 100 %, même après un redémarrage ; une date manquée de plus de 2 heures n'est pas rattrapée, vous êtes prévenu.
+- **Puissance de la charge complète** : de 300 W au maximum des batteries (entité « Puissance de la charge complète », champ `power_w`), avec ha-zendure-solarflow-local ≥ 1.6.0. Une charge automatique repasse en pleine puissance si la vôtre ne suffit pas à finir en heures creuses.
+- **Estimation avant de valider** : énergie, coût, heure de fin, part en heures pleines, et alerte si la date dépasse celle où les batteries peuvent lancer seules leur calibration. Le plan heure par heure montre maintenant la charge immédiate ou programmée. « Cette nuit (calibration) » devient « Cette nuit, à 100 % » : c'est une précaution, pas une calibration.
+- **Nouveau nom** : textes, cartes, notifications et titre de l'entrée (s'il valait encore l'ancien nom). Le domaine, les entités, les cartes `custom:chef-orchestre-…`, les services et le dépôt ne changent pas : rien à refaire.
+- Corrigé : après une charge complète lancée en journée, la recharge de la nuit suivante pouvait partir dès le début des heures creuses au lieu de l'heure prévue.
+
 ## 1.4.11 – 13/12/2026
 
 Le Chef tient compte de la voiture.

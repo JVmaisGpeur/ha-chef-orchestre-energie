@@ -1,5 +1,5 @@
 /*
- * Carte « Énergie » du Chef d'orchestre (E3) — livrée avec l'intégration chef_orchestre_energie.
+ * Carte « Énergie » de SEE (E3) — livrée avec l'intégration chef_orchestre_energie.
  * Vue d'ensemble : tarif en cours, batteries, plan pour demain, puissance au tableau.
  * Elle ne modifie ni le tarif ni les réglages batterie : elle ouvre les cartes
  * Tarifs électricité et Zendure dans une pop-up.
@@ -13,7 +13,7 @@
  *   gauge_warn: 80         # % de la puissance souscrite : jauge orange
  *   gauge_crit: 95         # jauge rouge
  */
-const ENERGY_CARD_VERSION = "1.4.7";
+const ENERGY_CARD_VERSION = "1.4.12";
 const CHEF = "chef_orchestre_energie";
 const TARIFF = "tarifs_electricite";
 const ZENDURE = "zendure_local";
@@ -31,10 +31,10 @@ const BLOCKS = ["show_tariff", "show_batteries", "show_router", "show_plan", "sh
 const ENERGY_I18N = {
   fr: {
     title: "Énergie",
-    subtitle: "Chef d'orchestre",
+    subtitle: "SEE",
     pilotOn: "Pilotage actif",
     pilotOff: "Pilotage coupé",
-    noChef: "Chef d'orchestre introuvable : installez et configurez l'intégration Chef d'orchestre énergie.",
+    noChef: "SEE introuvable : installez et configurez l'intégration SEE.",
     unavailable: "Indisponible",
     tariff: {
       title: "Tarif en cours",
@@ -53,7 +53,7 @@ const ENERGY_I18N = {
       discharging: "Décharge",
       resting: "Au repos",
       mode: "Mode",
-      piloted: "Piloté par le Chef d'orchestre",
+      piloted: "Piloté par SEE",
       stock: (p, c) => `Stock : ${p} % solaire · énergie en stock à ${c} €/kWh`,
       estimated: "estimé",
       chargeCost: "Coût de recharge du mois",
@@ -79,7 +79,12 @@ const ENERGY_I18N = {
       toCharge: "À charger en HC",
       gap: "Gain par kWh",
       fullRow: "Charge complète",
-      full: { sun: "Aujourd'hui avec le soleil", tonight: "Cette nuit (calibration)", now: "En cours" },
+      full: { sun: "Aujourd'hui avec le soleil", tonight: "Cette nuit, à 100 %", now: "En cours", scheduled: "Programmée" },
+      fullWhy: "Précaution : une charge à 100 % évite en général la calibration automatique des batteries.",
+      fullFrom: (d) => `Départ ${d}`,
+      fullEnd: (d) => `fin vers ${d}`,
+      fullLate: "À cette puissance, elle ne finira pas avant la fin des heures creuses.",
+      fullChange: "Reporter ou modifier",
       threshold: "seuil",
       slot: "Créneau de charge",
       minSoc: "SOC min appliqué",
@@ -101,17 +106,17 @@ const ENERGY_I18N = {
       nominal: "max",
     },
     info: {
-      sec_tariff: "Le prix de l'électricité en ce moment, lu dans l'intégration Tarifs électricité : période (heures pleines ou creuses), couleur Tempo du jour et de demain, et prochain changement de prix. Le Chef d'orchestre s'en sert pour savoir quand la recharge des batteries sur le réseau coûte le moins cher. Le bouton ouvre la carte Tarifs électricité.",
-      sec_bat: "L'état de vos batteries Zendure : niveau de charge, puissance de charge ou de décharge, mode en cours et SOC min / max appliqués, batterie par batterie. Avec l'interrupteur, le Chef d'orchestre pilote leur mode, la recharge de nuit et la réserve (qui ne joue que pendant les heures creuses d'une nuit non rentable) ; coupé, Zendure reprend la main avec vos propres réglages. La ligne « Charge complète » indique depuis quand chaque batterie n'a pas été chargée à 100 %. Le bouton ouvre la carte Zendure.",
-      sec_router: "Le routeur solaire F1ATB envoie le surplus des panneaux dans le ballon d'eau chaude (ou un autre appareil). Le Chef d'orchestre arbitre entre le ballon et les batteries : en « Batteries d'abord », il bloque le routeur tant que les batteries peuvent prendre le surplus ; il l'arrête aussi si les batteries se mettent à chauffer le ballon. La ligne montre la température, la puissance routée et ce que fait le Chef d'orchestre. Quand une plage ON (chauffe en heures creuses) arrive dans les 24 h, une note dit si le Chef d'orchestre la laissera chauffer ou la bloquera (soleil du lendemain suffisant, ballon déjà chaud). Avec l'option « Le Chef d'orchestre peut déplacer la chauffe » (Configurer → Routeurs solaires), il déplace la chauffe dans les mêmes heures creuses si la plage tombe pendant la charge des batteries ou dépasserait la puissance souscrite. L'interrupteur laisse le routeur en autonome ; le bouton ouvre sa carte.",
-      sec_plan: "Ce que le Chef d'orchestre a décidé pour la prochaine nuit : recharger ou non les batteries sur le réseau en heures creuses, combien et à quelle heure, d'après les prix, la prévision solaire et votre consommation habituelle. Il ne charge que si c'est rentable et s'il manque de l'énergie pour couvrir les heures pleines de demain. Le bouton ouvre le détail heure par heure.",
-      sec_power: "La puissance que la maison appelle en ce moment au tableau électrique, comparée à votre puissance souscrite, avec la marge restante avant que le disjoncteur ne saute. Les gros consommateurs déclarés sont listés avec leur état ; « Réseau » marque ceux que les batteries n'alimentent pas. Pendant la recharge de nuit, le Chef d'orchestre limite la puissance de charge pour ne jamais faire disjoncter.",
+      sec_tariff: "Le prix de l'électricité en ce moment, lu dans l'intégration Tarifs électricité : période (heures pleines ou creuses), couleur Tempo du jour et de demain, et prochain changement de prix. SEE s'en sert pour savoir quand la recharge des batteries sur le réseau coûte le moins cher. Le bouton ouvre la carte Tarifs électricité.",
+      sec_bat: "L'état de vos batteries Zendure : niveau de charge, puissance de charge ou de décharge, mode en cours et SOC min / max appliqués, batterie par batterie. Avec l'interrupteur, SEE pilote leur mode, la recharge de nuit et la réserve (qui ne joue que pendant les heures creuses d'une nuit non rentable) ; coupé, Zendure reprend la main avec vos propres réglages. La ligne « Charge complète » indique depuis quand chaque batterie n'a pas été chargée à 100 %. Le bouton ouvre la carte Zendure.",
+      sec_router: "Le routeur solaire F1ATB envoie le surplus des panneaux dans le ballon d'eau chaude (ou un autre appareil). SEE arbitre entre le ballon et les batteries : en « Batteries d'abord », il bloque le routeur tant que les batteries peuvent prendre le surplus ; il l'arrête aussi si les batteries se mettent à chauffer le ballon. La ligne montre la température, la puissance routée et ce que fait SEE. Quand une plage ON (chauffe en heures creuses) arrive dans les 24 h, une note dit si SEE la laissera chauffer ou la bloquera (soleil du lendemain suffisant, ballon déjà chaud). Avec l'option « SEE peut déplacer la chauffe » (Configurer → Routeurs solaires), il déplace la chauffe dans les mêmes heures creuses si la plage tombe pendant la charge des batteries ou dépasserait la puissance souscrite. L'interrupteur laisse le routeur en autonome ; le bouton ouvre sa carte.",
+      sec_plan: "Ce que SEE a décidé pour la prochaine nuit : recharger ou non les batteries sur le réseau en heures creuses, combien et à quelle heure, d'après les prix, la prévision solaire et votre consommation habituelle. Il ne charge que si c'est rentable et s'il manque de l'énergie pour couvrir les heures pleines de demain. Le bouton ouvre le détail heure par heure.",
+      sec_power: "La puissance que la maison appelle en ce moment au tableau électrique, comparée à votre puissance souscrite, avec la marge restante avant que le disjoncteur ne saute. Les gros consommateurs déclarés sont listés avec leur état ; « Réseau » marque ceux que les batteries n'alimentent pas. Pendant la recharge de nuit, SEE limite la puissance de charge pour ne jamais faire disjoncter.",
       gain: "Économie nette sur chaque kWh acheté en heures creuses, stocké dans la batterie puis rendu à l'heure pleine la plus chère de demain, comparée à l'achat de ce kWh en heures pleines. Le prix payé la nuit et les pertes de la batterie sont déjà déduits. La batterie ne charge la nuit que si ce gain atteint le seuil de rentabilité, et seulement s'il manque de l'énergie pour couvrir les heures pleines.",
-      minsoc: "SOC minimum en vigueur sur les batteries. En heures pleines, c'est toujours votre propre réglage : les batteries peuvent descendre jusque-là. Quand la recharge de la nuit n'est pas rentable, le Chef d'orchestre pose la réserve (50 % par défaut) pendant ses heures creuses seulement, pour ne pas dépenser l'énergie des batteries quand le réseau est bon marché ; il la lève à la fin des heures creuses. Une batterie déjà sous la réserve garde son niveau, sans charger sur le réseau. Votre réglage revient aussi dès que le pilotage est coupé.",
+      minsoc: "SOC minimum en vigueur sur les batteries. En heures pleines, c'est toujours votre propre réglage : les batteries peuvent descendre jusque-là. Quand la recharge de la nuit n'est pas rentable, SEE pose la réserve (50 % par défaut) pendant ses heures creuses seulement, pour ne pas dépenser l'énergie des batteries quand le réseau est bon marché ; il la lève à la fin des heures creuses. Une batterie déjà sous la réserve garde son niveau, sans charger sur le réseau. Votre réglage revient aussi dès que le pilotage est coupé.",
       margin: "Puissance que la maison peut encore appeler avant d'atteindre la puissance souscrite de votre contrat. La jauge passe à l'orange puis au rouge quand on s'en approche (80 % et 95 % par défaut). La charge des batteries ralentit d'elle-même pour garder au moins 10 % de marge.",
       stock: "Ce qu'a coûté l'énergie qui est dans la batterie : le réseau au prix payé, le solaire au prix de revente. C'est une information : la décision de décharger regarde les prix à venir, pas ce qui est déjà payé.",
       chargecost: "L'énergie prise au réseau pour charger les batteries ce mois-ci, chaque minute à son prix.",
-      full: "D'après le support Zendure, les batteries peuvent lancer une calibration automatique après environ 30 jours sans charge à 100 %. Une charge complète une à deux fois par mois suffit en général à l'éviter : le Chef d'orchestre la programme un jour de soleil ou une nuit d'heures creuses bon marché. Aucune décharge complète n'est provoquée, elle userait la batterie.",
+      full: "D'après le support Zendure, les batteries peuvent lancer une calibration automatique après environ 30 jours sans charge à 100 %. Une charge complète une à deux fois par mois suffit en général à l'éviter : SEE la programme un jour de soleil ou une nuit d'heures creuses bon marché. Aucune décharge complète n'est provoquée, elle userait la batterie. Touchez « Charge complète » pour la lancer tout de suite, la reporter à la date de votre choix ou changer sa puissance. Une calibration lancée par la batterie elle-même ne peut être ni lancée ni reportée par SEE.",
     },
     full: {
       days: (n) => `Charge complète il y a ${n} j`,
@@ -119,14 +124,27 @@ const ENERGY_I18N = {
       calibrating: "Calibration en cours",
       title: "Charge complète",
       options: [
-        ["auto", "Automatique", "Le Chef d'orchestre choisit un jour de soleil ou une nuit bon marché."],
+        ["auto", "Automatique", "SEE choisit un jour de soleil ou une nuit bon marché."],
         ["next_sun", "Au prochain jour de soleil", "100 % avec les panneaux, sans réseau."],
         ["tonight", "Cette nuit", "Charge à 100 % pendant les heures creuses."],
         ["now", "Maintenant", "Charge immédiate, même en heures pleines."],
+        ["scheduled", "À la date choisie", "Pour la reporter ou choisir le jour, l'heure et la puissance. D'ici là, aucune charge complète automatique."],
         ["skip", "Ignorer pour ce cycle", "Plus de charge programmée ni d'alerte jusqu'à la prochaine charge complète."],
       ],
-      confirmTitle: "Charger à 100 % maintenant ?",
-      confirmText: (kwh, cost) => `Environ ${kwh} à acheter${cost ? `, soit ${cost} au prix actuel` : ""}.`,
+      formTitle: { now: "Charger à 100 % maintenant", tonight: "Charger à 100 % cette nuit", scheduled: "Charger à 100 % à la date choisie" },
+      start: "Départ",
+      power: "Puissance",
+      powerMax: "pleine puissance",
+      estimate: (kwh, cost) => `Environ ${kwh} à acheter${cost ? `, soit ${cost}` : ""}.`,
+      ends: (d) => `Fin vers ${d}.`,
+      lasts: (h) => `Durée : environ ${h}.`,
+      noPrice: "Prix pas encore connus à cette date : le coût sera estimé à l'approche.",
+      peak: (kwh) => `Dont ${kwh} en heures pleines, au prix fort.`,
+      tooSlow: "À cette puissance, elle ne finira pas avant la fin des heures creuses : la charge s'arrêtera avant 100 %.",
+      afterCal: (d) => `Cette date dépasse le ${d}, à partir duquel les batteries peuvent lancer seules leur calibration.`,
+      past: "Choisissez une date et une heure à venir.",
+      powerNote: "La puissance choisie sert aussi aux prochaines charges complètes automatiques, sauf si elle ne permet pas de finir en heures creuses.",
+      estimated: "Estimation d'après les prix, la consommation prévue et la limite de soutirage.",
       confirm: "Confirmer",
       cancel: "Annuler",
     },
@@ -152,15 +170,15 @@ const ENERGY_I18N = {
       usage: { water_heater: "Chauffe-eau", pool: "Piscine", heating: "Chauffage", other: "Autre" },
       nextOn: {
         heat: (a, b, t) =>
-          `Chauffe prévue en heures creuses de ${a} à ${b}${t ? ` si le ballon est sous ${t} °C` : ""}. Le Chef d'orchestre a prévu de laisser chauffer ; il adaptera la plage si le soleil du lendemain suffit ou si le ballon est chaud.`,
-        sun: (a, b) => `Plage ON de ${a} à ${b} : le Chef d'orchestre la bloquera, le soleil du lendemain devrait suffire à chauffer le ballon.`,
+          `Chauffe prévue en heures creuses de ${a} à ${b}${t ? ` si le ballon est sous ${t} °C` : ""}. SEE a prévu de laisser chauffer ; il adaptera la plage si le soleil du lendemain suffit ou si le ballon est chaud.`,
+        sun: (a, b) => `Plage ON de ${a} à ${b} : SEE la bloquera, le soleil du lendemain devrait suffire à chauffer le ballon.`,
         hot: (a, b) => `Plage ON de ${a} à ${b} : pas de chauffe prévue, le ballon est déjà chaud.`,
         shifted: (a, b, c, d, t, why) =>
-          `Chauffe déplacée par le Chef d'orchestre de ${a} à ${b} (au lieu de ${c}–${d}) ${why}${t ? `, jusqu'à ${t} °C` : ""}. Il peut encore l'adapter jusqu'à son début.`,
+          `Chauffe déplacée par SEE de ${a} à ${b} (au lieu de ${c}–${d}) ${why}${t ? `, jusqu'à ${t} °C` : ""}. Il peut encore l'adapter jusqu'à son début.`,
         why: { power: "pour ne pas dépasser la puissance souscrite", battery: "pour laisser les batteries charger" },
       },
     },
-    settings: "Réglages du Chef d'orchestre",
+    settings: "Réglages de SEE",
     close: "Fermer",
     notLoaded: "Cette carte n'est pas chargée : vérifiez que l'intégration correspondante est installée.",
     editor: {
@@ -175,10 +193,10 @@ const ENERGY_I18N = {
   },
   en: {
     title: "Energy",
-    subtitle: "Conductor",
+    subtitle: "SEE",
     pilotOn: "Control on",
     pilotOff: "Control off",
-    noChef: "Conductor not found: install and set up the Energy Conductor integration.",
+    noChef: "SEE not found: install and set up the SEE integration.",
     unavailable: "Unavailable",
     tariff: {
       title: "Current tariff",
@@ -197,7 +215,7 @@ const ENERGY_I18N = {
       discharging: "Discharging",
       resting: "Idle",
       mode: "Mode",
-      piloted: "Driven by the Conductor",
+      piloted: "Driven by SEE",
       stock: (p, c) => `Stock: ${p} % solar · stored energy at ${c} €/kWh`,
       estimated: "estimated",
       chargeCost: "Charge cost this month",
@@ -223,7 +241,12 @@ const ENERGY_I18N = {
       toCharge: "To charge off-peak",
       gap: "Gain per kWh",
       fullRow: "Full charge",
-      full: { sun: "Today with the sun", tonight: "Tonight (calibration)", now: "In progress" },
+      full: { sun: "Today with the sun", tonight: "Tonight, to 100 %", now: "In progress", scheduled: "Scheduled" },
+      fullWhy: "Precaution: a 100 % charge usually avoids the batteries' automatic calibration.",
+      fullFrom: (d) => `Starts ${d}`,
+      fullEnd: (d) => `ends around ${d}`,
+      fullLate: "At this power, it will not finish before the end of the off-peak hours.",
+      fullChange: "Postpone or change",
       threshold: "threshold",
       slot: "Charging slot",
       minSoc: "Applied min SOC",
@@ -245,17 +268,17 @@ const ENERGY_I18N = {
       nominal: "max",
     },
     info: {
-      sec_tariff: "The current electricity price, read from the Tarifs électricité integration: period (peak or off-peak), today's and tomorrow's Tempo colour, and the next price change. The conductor uses it to know when charging the batteries from the grid costs least. The button opens the Tarifs électricité card.",
-      sec_bat: "The state of your Zendure batteries: charge level, charge or discharge power, current mode and applied min / max SOC, battery by battery. With the switch on, the conductor drives their mode, night charging and reserve (which only applies during the off-peak hours of a non-profitable night); turned off, Zendure takes over again with your own settings. The \"Full charge\" line shows how long since each battery last reached 100 %. The button opens the Zendure card.",
-      sec_router: "The F1ATB solar router sends the panels' surplus into the water heater (or another appliance). The conductor arbitrates between the tank and the batteries: in \"Batteries first\" it blocks the router while the batteries can take the surplus; it also stops it if the batteries start heating the tank. The line shows the temperature, the routed power and what the conductor is doing. When an ON slot (off-peak heating) comes up within 24 h, a note says whether the conductor will let it heat or block it (enough sun tomorrow, tank already hot). With the option \"The conductor may move the off-peak heating\" (Configure → Solar routers), it moves the heating within the same off-peak hours when the slot falls during the battery charge or would exceed the subscribed power. The switch leaves the router autonomous; the button opens its card.",
-      sec_plan: "What the conductor decided for the coming night: whether to charge the batteries from the grid during off-peak hours, how much and when, based on prices, the solar forecast and your usual consumption. It only charges when profitable and when energy is missing to cover tomorrow's peak hours. The button opens the hour-by-hour detail.",
-      sec_power: "The power the home is drawing right now at the electrical panel, compared with your subscribed power, with the remaining margin before the breaker trips. Declared large loads are listed with their state; \"Grid\" marks those the batteries do not power. During night charging, the conductor limits the charging power so the breaker never trips.",
+      sec_tariff: "The current electricity price, read from the Tarifs électricité integration: period (peak or off-peak), today's and tomorrow's Tempo colour, and the next price change. SEE uses it to know when charging the batteries from the grid costs least. The button opens the Tarifs électricité card.",
+      sec_bat: "The state of your Zendure batteries: charge level, charge or discharge power, current mode and applied min / max SOC, battery by battery. With the switch on, SEE drives their mode, night charging and reserve (which only applies during the off-peak hours of a non-profitable night); turned off, Zendure takes over again with your own settings. The \"Full charge\" line shows how long since each battery last reached 100 %. The button opens the Zendure card.",
+      sec_router: "The F1ATB solar router sends the panels' surplus into the water heater (or another appliance). SEE arbitrates between the tank and the batteries: in \"Batteries first\" it blocks the router while the batteries can take the surplus; it also stops it if the batteries start heating the tank. The line shows the temperature, the routed power and what SEE is doing. When an ON slot (off-peak heating) comes up within 24 h, a note says whether SEE will let it heat or block it (enough sun tomorrow, tank already hot). With the option \"SEE may move the off-peak heating\" (Configure → Solar routers), it moves the heating within the same off-peak hours when the slot falls during the battery charge or would exceed the subscribed power. The switch leaves the router autonomous; the button opens its card.",
+      sec_plan: "What SEE decided for the coming night: whether to charge the batteries from the grid during off-peak hours, how much and when, based on prices, the solar forecast and your usual consumption. It only charges when profitable and when energy is missing to cover tomorrow's peak hours. The button opens the hour-by-hour detail.",
+      sec_power: "The power the home is drawing right now at the electrical panel, compared with your subscribed power, with the remaining margin before the breaker trips. Declared large loads are listed with their state; \"Grid\" marks those the batteries do not power. During night charging, SEE limits the charging power so the breaker never trips.",
       gain: "Net saving on each kWh bought off-peak, stored in the battery and given back at tomorrow's most expensive peak hour, compared with buying that kWh at peak price. The night price and battery losses are already deducted. The battery only charges at night if this gain reaches the profitability threshold, and only if energy is missing to cover the peak hours.",
-      minsoc: "Minimum SOC currently in force on the batteries. At peak hours it is always your own setting: the batteries can go down to it. When the night charge is not profitable, the conductor sets the reserve (50 % by default) during its off-peak hours only, so battery energy is not spent while the grid is cheap; it lifts it when the off-peak hours end. A battery already below the reserve keeps its level, without charging from the grid. Your setting also comes back as soon as control is turned off.",
+      minsoc: "Minimum SOC currently in force on the batteries. At peak hours it is always your own setting: the batteries can go down to it. When the night charge is not profitable, SEE sets the reserve (50 % by default) during its off-peak hours only, so battery energy is not spent while the grid is cheap; it lifts it when the off-peak hours end. A battery already below the reserve keeps its level, without charging from the grid. Your setting also comes back as soon as control is turned off.",
       margin: "Power the home can still draw before reaching the subscribed power of your contract. The gauge turns orange then red as it gets close (80 % and 95 % by default). Battery charging slows down by itself to keep at least a 10 % margin.",
       stock: "What the energy in the battery cost: grid energy at the price paid, solar at the resale price. It is information only: the decision to discharge looks at future prices, not at what is already paid.",
       chargecost: "The energy taken from the grid to charge the batteries this month, each minute at its own price.",
-      full: "According to Zendure support, the batteries may start an automatic calibration after about 30 days without a 100 % charge. A full charge once or twice a month usually avoids it: the conductor schedules it on a sunny day or a cheap off-peak night. No full discharge is forced, as it would wear the battery.",
+      full: "According to Zendure support, the batteries may start an automatic calibration after about 30 days without a 100 % charge. A full charge once or twice a month usually avoids it: SEE schedules it on a sunny day or a cheap off-peak night. No full discharge is forced, as it would wear the battery. Tap “Full charge” to start it now, postpone it to the date of your choice or change its power. A calibration started by the battery itself can be neither started nor postponed by SEE.",
     },
     full: {
       days: (n) => `Full charge ${n} d ago`,
@@ -263,14 +286,27 @@ const ENERGY_I18N = {
       calibrating: "Calibrating",
       title: "Full charge",
       options: [
-        ["auto", "Automatic", "The conductor picks a sunny day or a cheap night."],
+        ["auto", "Automatic", "SEE picks a sunny day or a cheap night."],
         ["next_sun", "Next sunny day", "100 % with the panels, no grid."],
         ["tonight", "Tonight", "Charge to 100 % during off-peak hours."],
         ["now", "Now", "Immediate charge, even at peak hours."],
+        ["scheduled", "On the chosen date", "To postpone it or choose the day, time and power. Until then, no automatic full charge."],
         ["skip", "Skip this cycle", "No scheduled charge or alert until the next full charge."],
       ],
-      confirmTitle: "Charge to 100 % now?",
-      confirmText: (kwh, cost) => `About ${kwh} to buy${cost ? `, ${cost} at the current price` : ""}.`,
+      formTitle: { now: "Charge to 100 % now", tonight: "Charge to 100 % tonight", scheduled: "Charge to 100 % on the chosen date" },
+      start: "Start",
+      power: "Power",
+      powerMax: "full power",
+      estimate: (kwh, cost) => `About ${kwh} to buy${cost ? `, ${cost}` : ""}.`,
+      ends: (d) => `Ends around ${d}.`,
+      lasts: (h) => `Duration: about ${h}.`,
+      noPrice: "Prices not known yet for this date: the cost will be estimated closer to it.",
+      peak: (kwh) => `Including ${kwh} at peak hours, at the high price.`,
+      tooSlow: "At this power, it will not finish before the end of the off-peak hours: the charge will stop below 100 %.",
+      afterCal: (d) => `This date is after ${d}, from which the batteries may start their own calibration.`,
+      past: "Choose a future date and time.",
+      powerNote: "The chosen power is also used for the next automatic full charges, unless it cannot finish within the off-peak hours.",
+      estimated: "Estimate based on prices, expected consumption and the import limit.",
       confirm: "Confirm",
       cancel: "Cancel",
     },
@@ -296,15 +332,15 @@ const ENERGY_I18N = {
       usage: { water_heater: "Water heater", pool: "Pool", heating: "Heating", other: "Other" },
       nextOn: {
         heat: (a, b, t) =>
-          `Off-peak heating planned from ${a} to ${b}${t ? ` if the tank is below ${t} °C` : ""}. The conductor plans to let it heat and will adapt the slot if tomorrow's sun is enough or the tank is hot.`,
-        sun: (a, b) => `ON slot from ${a} to ${b} — the conductor will block it, tomorrow's sun should be enough to heat the tank.`,
+          `Off-peak heating planned from ${a} to ${b}${t ? ` if the tank is below ${t} °C` : ""}. SEE plans to let it heat and will adapt the slot if tomorrow's sun is enough or the tank is hot.`,
+        sun: (a, b) => `ON slot from ${a} to ${b} — SEE will block it, tomorrow's sun should be enough to heat the tank.`,
         hot: (a, b) => `ON slot from ${a} to ${b} — no heating planned, the tank is already hot.`,
         shifted: (a, b, c, d, t, why) =>
-          `Heating moved by the conductor to ${a}–${b} (instead of ${c}–${d}) ${why}${t ? `, up to ${t} °C` : ""}. It may still adapt it until it starts.`,
+          `Heating moved by SEE to ${a}–${b} (instead of ${c}–${d}) ${why}${t ? `, up to ${t} °C` : ""}. It may still adapt it until it starts.`,
         why: { power: "to stay within the subscribed power", battery: "to let the batteries charge" },
       },
     },
-    settings: "Conductor settings",
+    settings: "SEE settings",
     close: "Close",
     notLoaded: "This card is not loaded: check that the matching integration is installed.",
     editor: {
@@ -326,6 +362,58 @@ const eNum = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 const BAD = new Set(["unavailable", "unknown", "none", ""]);
+
+/* Date au format attendu par un champ datetime-local (heure du navigateur) */
+const eLocalInput = (d) => {
+  if (!d || isNaN(d)) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+/* Date proposée : le début des heures creuses le moins cher, à plus de 12 h d'ici (après la nuit qui vient) */
+const eNextCheap = (steps) => {
+  const from = Date.now() + 12 * 3600000;
+  let best = null;
+  (steps || []).forEach((s, i) => {
+    const t = new Date(s.start);
+    if (t < from || !s.off_peak || eNum(s.price) === null || steps[i - 1]?.off_peak) return;
+    if (!best || s.price < best.price - 1e-6) best = { t, price: s.price };
+  });
+  if (best) return best.t;
+  const d = new Date(Date.now() + 24 * 3600000);
+  d.setMinutes(0, 0, 0);
+  return d;
+};
+/* Même calcul que planner.full_charge_outlook : fin, coût et part en heures pleines */
+const eFullEstimate = (steps, at, kwh, watts, limit) => {
+  const len = steps.length > 1 ? new Date(steps[1].start) - new Date(steps[0].start) : 900000;
+  let left = kwh;
+  let cost = 0;
+  let peak = 0;
+  let known = true;
+  let end = at.getTime();
+  for (const s of steps) {
+    const st = new Date(s.start).getTime();
+    if (left <= 1e-6) break;
+    if (st + len <= at.getTime()) continue;
+    const begin = Math.max(st, at.getTime());
+    const house = (eNum(s.consumption) || 0) / (len / 3600000) * 1000;
+    const w = Math.max(0, Math.min(watts, limit === null ? watts : limit - house));
+    const taken = Math.min(left, (w / 1000) * ((st + len - begin) / 3600000));
+    if (taken > 0) {
+      end = begin + (taken / (w / 1000)) * 3600000;
+      if (eNum(s.price) === null) known = false;
+      else cost += taken * s.price;
+      if (!s.off_peak) peak += taken;
+    }
+    left -= taken;
+  }
+  if (left > 1e-6) {
+    known = false;
+    const horizon = steps.length ? new Date(steps[steps.length - 1].start).getTime() + len : 0;
+    end = Math.max(end, horizon, at.getTime()) + (left / (watts / 1000)) * 3600000;
+  }
+  return { end: new Date(end), cost: known ? cost : null, peak };
+};
 
 class ChefOrchestreEnergieCard extends HTMLElement {
   static getConfigElement() {
@@ -388,6 +476,15 @@ class ChefOrchestreEnergieCard extends HTMLElement {
     return d.toLocaleTimeString(this._locale, { hour: "2-digit", minute: "2-digit" });
   }
 
+  /* « lun. 14 déc. 22:30 », ou l'heure seule pour aujourd'hui */
+  _day(v) {
+    const d = v instanceof Date ? v : new Date(v);
+    if (isNaN(d)) return "—";
+    const hour = d.toLocaleTimeString(this._locale, { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === new Date().toDateString()) return hour;
+    return `${d.toLocaleDateString(this._locale, { weekday: "short", day: "numeric", month: "short" })} ${hour}`;
+  }
+
   /* ---------------------------------------------------------------- entités */
   _entities() {
     const out = { chef: {}, tariff: {}, zendure: {} };
@@ -400,7 +497,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
   _state(id) {
     return id ? this._hass.states[id] : undefined;
   }
-  /* toutes les entités du Chef d'orchestre d'une clé (une par batterie ou par routeur) */
+  /* toutes les entités de SEE d'une clé (une par batterie ou par routeur) */
   _chefByKey(all, key) {
     return all.filter((e) => e.platform === CHEF && e.translation_key === key).map((e) => e.entity_id);
   }
@@ -669,7 +766,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
     return this._section("mdi:water-boiler", r.title, `<div class="routers">${lines.join("")}</div>`);
   }
 
-  /* Prochaine plage ON d'ici 24 h et ce que le Chef d'orchestre en fera (v1.3.4) */
+  /* Prochaine plage ON d'ici 24 h et ce que SEE en fera (v1.3.4) */
   _routerNextOn(x) {
     const n = x.next_on;
     const txt = this._t.router.nextOn;
@@ -722,12 +819,31 @@ class ChefOrchestreEnergieCard extends HTMLElement {
       [t.slot, slot],
       [t.minSoc, minTxt, "", "minsoc"],
       ...(reserveTxt ? [["", reserveTxt, "sub"]] : []),
-      ...(pa.full_charge_planned && on && t.full[pa.full_charge_planned] ? [[t.fullRow, t.full[pa.full_charge_planned], "warn"]] : []),
     ];
+    // v1.4.12 : charge complète prévue, avec son départ, son coût et un accès direct au report
+    const fullAct = on && t.full[pa.full_charge_planned] ? pa.full_charge_planned : null;
+    const fullBits = [];
+    if (fullAct) {
+      if (fullAct === "scheduled") fullBits.push(t.fullFrom(this._day(pa.full_charge_at)));
+      if (fullAct === "now" || fullAct === "scheduled") {
+        if (eNum(pa.full_charge_kwh) !== null) fullBits.push(`≈ ${this._kwh(pa.full_charge_kwh)}${eNum(pa.full_charge_cost) !== null ? ` (≈ ${this._n(pa.full_charge_cost, 2)} €)` : ""}`);
+        if (pa.full_charge_end) fullBits.push(t.fullEnd(this._day(pa.full_charge_end)));
+      }
+      if (fullAct !== "sun" && eNum(pa.full_charge_power_used) !== null) fullBits.push(this._w(pa.full_charge_power_used));
+    }
+    const fullHtml = fullAct
+      ? `<div class="row"><span class="lab">${eEsc(t.fullRow)}${this._info("fullplan")}</span><b class="warn">${eEsc(t.full[fullAct])}</b></div>
+        ${this._bubble("fullplan", this._t.info.full)}
+        ${fullBits.length ? `<div class="row sub"><span></span><span class="muted small">${eEsc(fullBits.join(" · "))}</span></div>` : ""}
+        ${pa.full_charge_request === "auto" ? `<div class="muted small">${eEsc(t.fullWhy)}</div>` : ""}
+        ${fullAct === "tonight" && pa.may_not_finish ? `<div class="small"><b class="warn">${eEsc(t.fullLate)}</b></div>` : ""}
+        <div class="row sub"><span></span><button class="fulllink" data-act="fullmenu">${eEsc(t.fullChange)}<ha-icon icon="mdi:chevron-down"></ha-icon></button></div>`
+      : "";
     const body = `<div class="verdict ${tone}">${eEsc(label)}</div>
       <div class="rows">${rows
         .map(([k, v, cls, info]) => cls === "sub" ? `<div class="row sub"><span></span><span class="muted small">${eEsc(v)}</span></div>` : `<div class="row"><span class="lab">${eEsc(k)}${info ? this._info(info) : ""}</span><b class="${cls || ""}">${eEsc(v)}</b></div>${info ? this._bubble(info, this._t.info[info]) : ""}`)
         .join("")}
+      ${fullHtml}
       ${pa.full_charge && on ? `<div class="note piloted"><ha-icon icon="mdi:white-balance-sunny"></ha-icon>${eEsc(t.fullCharge)}</div>` : ""}
       </div>`;
     return this._section("mdi:calendar-clock", t.title, body, this._action("detail", "mdi:chart-timeline-variant", t.detail));
@@ -830,10 +946,10 @@ class ChefOrchestreEnergieCard extends HTMLElement {
     } else if (act === "fullmenu") {
       this._menu(ents);
     } else if (act === "pick") {
-      if (btn.dataset.key === "now") this._confirmNow(ents, plan);
+      if (["now", "tonight", "scheduled"].includes(btn.dataset.key)) this._fullForm(plan, btn.dataset.key);
       else this._pick(ents, btn.dataset.key);
-    } else if (act === "confirm_now") {
-      this._pick(ents, "now");
+    } else if (act === "confirm_full") {
+      this._sendFull(plan, btn.dataset.key);
     }
   }
   _open(tag, config, title) {
@@ -879,14 +995,81 @@ class ChefOrchestreEnergieCard extends HTMLElement {
     this._onKey = (e) => e.key === "Escape" && this._close();
     window.addEventListener("keydown", this._onKey);
   }
-  _confirmNow(ents, plan) {
-    const pop = this.shadowRoot.getElementById("pop");
+  /* v1.4.12 : date, puissance et estimation avant de valider une charge complète */
+  _fullForm(plan, option) {
     const f = this._t.full;
     const a = plan?.attributes || {};
-    const kwh = a.full_charge_now_kwh != null ? this._kwh(a.full_charge_now_kwh) : "—";
-    const cost = a.full_charge_now_cost != null ? `${this._n(a.full_charge_now_cost, 2)} €` : null;
-    pop.querySelector(".dbody").innerHTML = `<div class="confirm"><b>${eEsc(f.confirmTitle)}</b><p class="muted">${eEsc(f.confirmText(kwh, cost))}</p>
-      <div class="btns"><button class="act ghostbtn" data-act="close">${eEsc(f.cancel)}</button><button class="act" data-act="confirm_now">${eEsc(f.confirm)}</button></div></div>`;
+    const top = eNum(a.full_charge_power_max);
+    const power = eNum(a.full_charge_power) ?? top;
+    const at = option === "scheduled" ? eLocalInput(a.full_charge_at ? new Date(a.full_charge_at) : eNextCheap(a.hourly_plan)) : "";
+    const body = this.shadowRoot.getElementById("pop").querySelector(".dbody");
+    body.innerHTML = `<div class="confirm"><b>${eEsc(f.formTitle[option])}</b>
+      ${option === "scheduled" ? `<label class="fld"><span>${eEsc(f.start)}</span><input type="datetime-local" id="fullat" value="${at}" min="${eLocalInput(new Date())}"></label>` : ""}
+      ${top ? `<label class="fld"><span>${eEsc(f.power)} : <b id="fullw"></b></span><input type="range" id="fullpower" min="300" max="${top}" step="50" value="${power}"></label>` : ""}
+      <div id="fullest" aria-live="polite"></div>
+      ${top ? `<p class="muted small">${eEsc(f.powerNote)}</p>` : ""}
+      <div class="btns"><button class="act ghostbtn" data-act="close">${eEsc(f.cancel)}</button><button class="act" id="fullok" data-act="confirm_full" data-key="${option}">${eEsc(f.confirm)}</button></div></div>`;
+    const refresh = () => this._fullEstimate(a, option);
+    body.querySelectorAll("input").forEach((el) => el.addEventListener("input", refresh));
+    refresh();
+  }
+  /* La position la plus haute du curseur vaut toujours le maximum, même s'il n'est pas un multiple de 50 */
+  _fullPower(top) {
+    const el = this.shadowRoot.getElementById("fullpower");
+    if (!el || !top) return null;
+    const v = Number(el.value);
+    return v + 50 > top ? top : v;
+  }
+  _fullEstimate(a, option) {
+    const f = this._t.full;
+    const root = this.shadowRoot;
+    const top = eNum(a.full_charge_power_max);
+    const power = this._fullPower(top);
+    if (power) root.getElementById("fullw").textContent = power >= top ? `${this._w(top)} (${f.powerMax})` : this._w(power);
+    const now = new Date();
+    const at = option === "scheduled" ? new Date(root.getElementById("fullat").value) : now;
+    const ok = !isNaN(at) && at >= new Date(now.getTime() - 60000);
+    root.getElementById("fullok").disabled = !ok;
+    const lines = [];
+    const warn = [];
+    if (!ok) warn.push(f.past);
+    else {
+      const steps = a.hourly_plan || [];
+      // Niveau au départ : celui du plan, sauf si une autre charge complète l'a déjà rempli
+      let kwh = eNum(a.full_charge_now_kwh);
+      const perPoint = eNum(a.full_charge_kwh_per_point);
+      if (option === "scheduled" && perPoint && !["tonight", "now", "scheduled"].includes(a.full_charge_planned)) {
+        const before = steps.filter((s) => new Date(s.start) < at).pop();
+        if (eNum(before?.soc) !== null) kwh = Math.max(0, 100 - before.soc) * perPoint;
+      }
+      const watts = power || 2400;
+      if (kwh !== null && option === "tonight") {
+        const hours = kwh / (watts / 1000);
+        lines.push(f.estimate(this._kwh(kwh), null), f.lasts(`${this._n(hours, 1)} h`));
+        const span = (new Date(a.window_end) - Math.max(new Date(a.window_start), now)) / 3600000;
+        if (span > 0 && hours > span) warn.push(f.tooSlow);
+      } else if (kwh !== null) {
+        const e = eFullEstimate(steps, at, kwh, watts, eNum(a.import_limit));
+        lines.push(f.estimate(this._kwh(kwh), e.cost === null ? null : `${this._n(e.cost, 2)} €`), f.ends(this._day(e.end)));
+        if (e.cost === null) lines.push(f.noPrice);
+        if (e.peak > 0.05) warn.push(f.peak(this._kwh(e.peak)));
+      }
+      if (lines.length) lines.push(f.estimated);
+      const cal = a.full_charge_calibration ? new Date(a.full_charge_calibration) : null;
+      if (option === "scheduled" && cal && at > cal)
+        warn.push(f.afterCal(cal.toLocaleDateString(this._locale, { day: "numeric", month: "long" })));
+    }
+    root.getElementById("fullest").innerHTML = `${lines.length ? `<p class="muted">${eEsc(lines.join(" "))}</p>` : ""}${warn
+      .map((w) => `<p><b class="warn">${eEsc(w)}</b></p>`)
+      .join("")}`;
+  }
+  _sendFull(plan, option) {
+    const data = { when: option };
+    const power = this._fullPower(eNum(plan?.attributes?.full_charge_power_max));
+    if (power) data.power_w = power;
+    if (option === "scheduled") data.at = new Date(this.shadowRoot.getElementById("fullat").value).toISOString();
+    this._hass.callService(CHEF, "full_charge", data);
+    this._close();
   }
   _close() {
     const pop = this.shadowRoot?.getElementById("pop");
@@ -1026,6 +1209,11 @@ b.warn{color:var(--warning-color,#ffa000)}
 .confirm{padding:8px 10px 14px}
 .confirm p{margin:6px 0 12px}
 .btns{display:flex;gap:10px}
+.btns .act[disabled]{opacity:.45;pointer-events:none}
+.fld{display:block;margin:12px 0}
+.fld span{display:block;margin-bottom:6px}
+.fld input{width:100%;box-sizing:border-box;min-height:44px;font:inherit;color:var(--primary-text-color);accent-color:var(--primary-color)}
+.fld input[type=datetime-local]{padding:8px 10px;border-radius:10px;border:1px solid var(--divider-color,rgba(127,127,127,.4));background:var(--card-background-color,#fff)}
 .btns .act{margin-top:0;justify-content:center;text-align:center}
 .ghostbtn{background:color-mix(in srgb,var(--secondary-text-color) 12%,transparent);color:var(--primary-text-color)}
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:8}
@@ -1078,7 +1266,7 @@ if (!customElements.get("chef-orchestre-energie-card")) {
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "chef-orchestre-energie-card",
-    name: "Chef d'orchestre — Énergie",
+    name: "SEE — Énergie",
     description: "Tarif, batteries, plan et puissance au tableau / Tariff, batteries, plan and panel power",
     preview: true,
     documentationURL: "https://github.com/JVmaisGpeur/ha-chef-orchestre-energie",

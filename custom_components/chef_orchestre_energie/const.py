@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.4.7"
-PLATFORMS = ["binary_sensor", "button", "number", "select", "sensor", "switch", "time"]
+VERSION = "1.4.12"
+PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
 TARIFF_DOMAIN = "tarifs_electricite"
@@ -41,7 +41,11 @@ UNIT_SOC_BOUNDS = {"min_soc": (0, 50), "soc_set": (70, 100)}
 # Pilote externe générique de ha-zendure-solarflow-local (≥ 1.4.0, D6)
 EXTERNAL_CONTROL_SERVICE = "set_external_control"
 EXTERNAL_CONTROL_RENEW_MIN = 15
-CONTROLLER_NAME = "Chef d'orchestre énergie"
+# v1.4.12 : nouveau nom affiché (le domaine et les entités ne changent pas)
+NAME = "SEE"
+OLD_NAME = "Chef d'orchestre énergie"
+MODEL = "SEE – Superviseur d'énergie électrique"
+CONTROLLER_NAME = NAME
 # ha-zendure-solarflow-local ≥ 1.6.0 : plafonds, puissance à ne pas couvrir, calibration
 # (détectés par leurs entités, jamais par la version)
 CEILING_KEYS = ("charge_power_limit", "discharge_power_limit", "excluded_power")
@@ -195,7 +199,7 @@ DEFAULTS = {
     CONF_SNOW_ORDER: ["answer", "camera", "production", "ground", "weather"],
 }
 ROUTER_PRIORITIES = ["battery_first", "router_first"]
-FULL_CHARGE_OPTIONS = ["auto", "next_sun", "tonight", "now", "skip"]
+FULL_CHARGE_OPTIONS = ["auto", "next_sun", "tonight", "now", "scheduled", "skip"]
 CALIBRATION_DAYS = 30
 MIN_MARGIN = 10  # % : la régulation peut dépasser la limite 2 à 5 s
 

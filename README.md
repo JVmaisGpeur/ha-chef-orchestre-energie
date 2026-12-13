@@ -1,6 +1,8 @@
-# Chef d'orchestre énergie
+# SEE – Superviseur d'énergie électrique
 
 [English version](README.en.md)
+
+Anciennement « Chef d'orchestre énergie ». Seul le nom affiché a changé en 1.4.12 : le dépôt, le domaine `chef_orchestre_energie`, les entités et les cartes gardent leurs identifiants.
 
 Intégration Home Assistant qui décide chaque soir comment utiliser vos batteries pour que les heures pleines les plus chères soient couvertes par la batterie, au moindre coût.
 
@@ -14,24 +16,24 @@ Chaque soir, elle répond à trois questions :
 
 ## L'écosystème
 
-![Écosystème énergie : les compteurs, Tarifs, Zendure et le routeur fournissent leurs données ; le Chef d'orchestre et la Rentabilité solaire les lisent](images/ecosysteme.svg)
+![Écosystème énergie : les compteurs, Tarifs, Zendure et le routeur fournissent leurs données ; SEE et la Rentabilité solaire les lisent](images/ecosysteme.svg)
 
-Le Chef d'orchestre mène un petit écosystème d'intégrations qui fonctionnent chacune seule :
+SEE mène un petit écosystème d'intégrations qui fonctionnent chacune seule :
 
 - **Compteurs de Home Assistant**, de n'importe quelle marque : production solaire, soutirage, injection.
 - **[Tarifs Électricité](https://github.com/JVmaisGpeur/ha-tarifs-electricite)** : prix du moment et prévisions, heures creuses, Tempo, puissance souscrite.
 - **[Zendure SolarFlow Local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local)** : les batteries, leurs mesures et leur prise de main par un pilote.
 - **[Routeur F1ATB](https://github.com/JVmaisGpeur/ha-routeur-f1atb)** : le routeur solaire du ballon d'eau chaude, lui aussi pilotable.
 - **[Suivi de recharge VE](https://github.com/JVmaisGpeur/ha-ev-charge-tracker)** (facultatif) : la recharge d'une voiture sur une prise connectée, et ses charges programmées.
-- **Rentabilité solaire** (à venir) : économies, amortissement et prix du kWh de l'installation ; elle fournira au Chef d'orchestre le coût d'usure des batteries.
+- **Rentabilité solaire** (à venir) : économies, amortissement et prix du kWh de l'installation ; elle fournira à SEE le coût d'usure des batteries.
 
-Le Chef d'orchestre lit ces données par les contrats d'interface publiés dans chaque README, et il est le seul à commander les batteries et le routeur. Une intégration absente ne bloque rien : la fonction qui en dépend est simplement désactivée, et la carte le dit.
+SEE lit ces données par les contrats d'interface publiés dans chaque README, et il est le seul à commander les batteries et le routeur. Une intégration absente ne bloque rien : la fonction qui en dépend est simplement désactivée, et la carte le dit.
 
 ## Prérequis
 
 | Intégration | Version | Rôle |
 | --- | --- | --- |
-| [ha-tarifs-electricite](https://github.com/JVmaisGpeur/ha-tarifs-electricite) | ≥ 1.1.0, recommandée | Prix, heures creuses, Tempo, puissance souscrite. Sans elle, le Chef d'orchestre s'installe mais ne pilote pas |
+| [ha-tarifs-electricite](https://github.com/JVmaisGpeur/ha-tarifs-electricite) | ≥ 1.1.0, recommandée | Prix, heures creuses, Tempo, puissance souscrite. Sans elle, SEE s'installe mais ne pilote pas |
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) | ≥ 1.3.0 | Batterie ou Groupe de batteries à piloter |
 | Une prévision solaire | – | Forecast.Solar, Open-Meteo Solar Forecast ou Solcast |
 | Le tableau Énergie de Home Assistant (recommandé) | – | La consommation de la maison y est apprise sans rien saisir |
@@ -39,15 +41,15 @@ Le Chef d'orchestre lit ces données par les contrats d'interface publiés dans 
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) ≥ 1.6.0 (facultatif) | – | Plafonds de charge/décharge, puissance à ne pas couvrir, calibration : consommateurs exclus et routeur |
 | [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb) ≥ 1.1.0 (facultatif) | – | Routeur solaire F1ATB à piloter |
 
-Avec Forecast.Solar, ajoutez une entrée par orientation de panneaux : le Chef d'orchestre les additionne heure par heure, comme le tableau Énergie.
+Avec Forecast.Solar, ajoutez une entrée par orientation de panneaux : SEE les additionne heure par heure, comme le tableau Énergie.
 
 Une batterie ne doit être pilotée que par une seule intégration ou automatisation à la fois. Désactivez vos anciennes automatisations de charge en heures creuses avant d'activer le pilotage.
 
 ## Installation
 
 1. HACS → Intégrations → menu ⋮ → Dépôts personnalisés → `https://github.com/JVmaisGpeur/ha-chef-orchestre-energie`, catégorie Intégration.
-2. Installez « Chef d'orchestre énergie », redémarrez Home Assistant.
-3. Paramètres → Appareils et services → Ajouter une intégration → Chef d'orchestre énergie.
+2. Installez « SEE », redémarrez Home Assistant.
+3. Paramètres → Appareils et services → Ajouter une intégration → SEE.
 
 L'assistant détecte seul les autres intégrations et ne redemande rien de ce qu'elles savent déjà (puissance souscrite, offre, prix, heures creuses, modes et SOC de la batterie) :
 
@@ -82,7 +84,7 @@ Avant chaque début d'heures creuses (et dès qu'une donnée change), il simule 
 
 En heures creuses sans recharge au réseau (la nuit, et le week-end entier avec certaines offres), la batterie alimente la maison seulement de ce que le soleil prévu ferait déborder (Configurer → Économie, « Nuit sur batterie », activé par défaut). Vider davantage obligerait à racheter ce kWh au réseau plus tard, au même prix d'heures creuses, avec les pertes de la batterie et son usure : en hiver, la batterie garde donc son énergie pour les heures pleines ; en été, elle se vide la nuit de ce que le soleil remplira.
 
-- **Plancher** : à chaque quart d'heure creux, le Chef d'orchestre garde le plus haut de deux valeurs :
+- **Plancher** : à chaque quart d'heure creux, SEE garde le plus haut de deux valeurs :
   - l'énergie qu'aurait la batterie sans la nuit sur batterie, moins le surplus solaire qui ne rentrerait plus (débordement) d'ici à ce qu'elle se vide d'elle-même (v1.4.9) ;
   - le besoin des prochaines heures pleines (consommation moins solaire prévu, pertes comprises), plus la marge du profil, plus la « réserve gardée la nuit » (2 kWh par défaut), moins le surplus solaire prévu d'ici là.
 - **Pilotage** : la batterie est en mode intelligent tant que son niveau est au-dessus du plancher, puis passe en ``smart_charge`` (elle ne se décharge plus, mais stocke encore un éventuel surplus). Aucune écriture du SOC minimum, donc aucune usure de la mémoire de la batterie.
@@ -92,7 +94,7 @@ En heures creuses sans recharge au réseau (la nuit, et le week-end entier avec 
 
 ### Énergie gardée pour un jour rouge Tempo
 
-Avec ha-tarifs-electricite ≥ 1.4.0 et une offre Tempo, le Chef d'orchestre lit les couleurs des jours à venir, confirmées ou probables. Quand un jour rouge arrive dans les 2 jours ouvrés (un vendredi, le lundi compte), la batterie ne se décharge plus, en heures pleines bleues ou blanches, sous l'énergie qu'il faudra pendant ce rouge : besoin de ses heures pleines, pertes et marge comprises, moins le soleil prévu d'ici là (garder plus ferait partir ce soleil au réseau). La raison est affichée sur la carte.
+Avec ha-tarifs-electricite ≥ 1.4.0 et une offre Tempo, SEE lit les couleurs des jours à venir, confirmées ou probables. Quand un jour rouge arrive dans les 2 jours ouvrés (un vendredi, le lundi compte), la batterie ne se décharge plus, en heures pleines bleues ou blanches, sous l'énergie qu'il faudra pendant ce rouge : besoin de ses heures pleines, pertes et marge comprises, moins le soleil prévu d'ici là (garder plus ferait partir ce soleil au réseau). La raison est affichée sur la carte.
 
 - Un rouge **probable** sert seulement à garder l'énergie : il ne fait jamais charger au réseau et ne donne aucun prix.
 - La veille, Tarifs annonce la vraie couleur : rouge confirmé, le plan de la nuit le couvre comme d'habitude ; sinon tout revient à la normale.
@@ -119,7 +121,7 @@ Le journal des prévisions, le niveau et les ombres du solaire et le profil de c
 - **Nuit non rentable** : pendant les **heures creuses de cette nuit seulement**, le SOC minimum de chaque batterie passe à la **réserve** (50 % par défaut, entité « Réserve si non rentable ») si son propre réglage est plus bas. La batterie garde ainsi son énergie pour les prochaines heures pleines au lieu de la dépenser quand le réseau est bon marché. La réserve est posée au début des heures creuses et levée à leur fin : en heures pleines, les batteries descendent toujours jusqu'à votre SOC minimum. Une batterie déjà sous la réserve garde son niveau (la réserve ne fait pas charger sur le réseau), et la réserve n'est jamais posée sur un créneau plus cher que les heures creuses + le seuil de rentabilité. Une pose et une levée par nuit et par batterie.
 - **Nuit rentable** : chaque batterie retrouve son SOC minimum à sa valeur exacte.
 - **Soleil abondant** : si la prévision solaire dépasse ce que la batterie peut stocker sous votre SOC maximum, le SOC maximum passe à 100 % pour la journée, puis revient à votre valeur au début des heures creuses suivantes. La charge réseau ne dépasse jamais votre maximum.
-- Vos valeurs sont mémorisées par le Chef d'orchestre et restituées quand le pilotage est coupé, au redémarrage et à la suppression de l'intégration. Si vous changez un SOC pendant la réserve, la nouvelle valeur est retenue. Une valeur rendue reste « en attente » jusqu'à ce que la batterie l'affiche : une réserve encore affichée (Zendure lent, redémarrage) n'est jamais prise pour votre réglage, et la valeur est renvoyée au plus toutes les 30 minutes. Si votre SOC min retenu vaut la réserve alors qu'une réserve a été posée, le Chef d'orchestre garde votre dernier réglage connu et le signale dans Réparations, où vous pouvez choisir votre valeur.
+- Vos valeurs sont mémorisées par SEE et restituées quand le pilotage est coupé, au redémarrage et à la suppression de l'intégration. Si vous changez un SOC pendant la réserve, la nouvelle valeur est retenue. Une valeur rendue reste « en attente » jusqu'à ce que la batterie l'affiche : une réserve encore affichée (Zendure lent, redémarrage) n'est jamais prise pour votre réglage, et la valeur est renvoyée au plus toutes les 30 minutes. Si votre SOC min retenu vaut la réserve alors qu'une réserve a été posée, SEE garde votre dernier réglage connu et le signale dans Réparations, où vous pouvez choisir votre valeur.
 - Ces réglages sont écrits dans la mémoire de la batterie : au plus une écriture toutes les 30 minutes, sauf pour rendre vos valeurs.
 
 Pendant la charge, la limite de soutirage vaut `puissance souscrite × (1 − marge)`, avec une marge d'au moins 10 % (÷ 3 en triphasé). La batterie la respecte en temps réel : si le four ou le chauffe-eau démarre, elle réduit sa charge aussitôt.
@@ -165,16 +167,16 @@ Les blocs sont masqués par défaut, comme dans la carte Tarifs ; l'éditeur vis
 
 - **En-tête** : interrupteur « Pilotage actif / coupé ».
 - **Tarif en cours** : période, prix, prochain changement, prix de l'autre période ; bouton vers la carte Tarifs électricité.
-- **Batteries** : SOC du groupe, puissance, mode (« Piloté par le Chef d'orchestre » ou « Réglé dans la carte Zendure »), et pour chaque batterie son SOC, sa puissance, ses SOC min et max ; avec Zendure ≥ 1.7.0, la ligne « Stock : 62 % solaire · énergie en stock à 0,12 €/kWh » et le coût de recharge du mois ; bouton vers la carte Zendure.
+- **Batteries** : SOC du groupe, puissance, mode (« Piloté par SEE » ou « Réglé dans la carte Zendure »), et pour chaque batterie son SOC, sa puissance, ses SOC min et max ; avec Zendure ≥ 1.7.0, la ligne « Stock : 62 % solaire · énergie en stock à 0,12 €/kWh » et le coût de recharge du mois ; bouton vers la carte Zendure.
 - **Plan pour demain** : rentable, non rentable ou en pause, solaire prévu, consommation estimée, énergie à charger, écart de prix face au seuil, créneau de charge, SOC minimum appliqué ; bouton vers la carte détaillée ci-dessous.
 - **Puissance au tableau** : jauge face à la puissance souscrite, marge avant disjonction, gros consommateurs.
-- **Pied** : accès aux réglages du Chef d'orchestre.
+- **Pied** : accès aux réglages de SEE.
 
 Les boutons ouvrent les autres cartes dans une pop-up. La carte Énergie ne modifie ni le tarif ni les réglages des batteries. Un bloc sans source affiche un message à sa place.
 
 ## Carte détaillée du plan
 
-La carte est livrée avec l'intégration et se charge toute seule : Modifier le tableau de bord → Ajouter une carte → « Chef d'orchestre énergie ».
+La carte est livrée avec l'intégration et se charge toute seule : Modifier le tableau de bord → Ajouter une carte → « SEE ».
 
 ```yaml
 type: custom:chef-orchestre-card
@@ -191,26 +193,26 @@ Elle montre le plan de la nuit et sa raison, la nuit sur batterie (« Heures cre
 
 Chauffe-eau, PAC, VE… déclarés dans les options avec leur puissance, et si possible un capteur de puissance ou une entité marche/arrêt, un capteur d'énergie et une plage habituelle (`23:00-02:00`). Ils ne sont **jamais coupés** : ils servent à avancer l'heure de début de charge, et à vous prévenir s'ils risquent de dépasser la puissance souscrite. La puissance se saisit en kW.
 
-**Alimenté par les batteries** (oui par défaut) : mettez « non » pour qu'un appareil, par exemple le chauffe-eau, ne soit jamais alimenté par les batteries. Quand il est en marche, le Chef d'orchestre indique sa puissance à Zendure (« Puissance à ne pas couvrir ») : les batteries couvrent le reste de la maison, l'appareil prend le solaire ou le réseau. Son énergie sort aussi du besoin que le plan du soir fait couvrir aux batteries. Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route.
+**Alimenté par les batteries** (oui par défaut) : mettez « non » pour qu'un appareil, par exemple le chauffe-eau, ne soit jamais alimenté par les batteries. Quand il est en marche, SEE indique sa puissance à Zendure (« Puissance à ne pas couvrir ») : les batteries couvrent le reste de la maison, l'appareil prend le solaire ou le réseau. Son énergie sort aussi du besoin que le plan du soir fait couvrir aux batteries. Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route.
 
 ### Voiture : charge programmée ou en cours (v1.4.11)
 
-Si le suivi de recharge VE (1.5.0 ou plus récent pour les charges programmées) est installé, le Chef lit chaque voiture et met sa charge dans le plan, sans rien commander à la voiture :
+Si le suivi de recharge VE (1.5.0 ou plus récent pour les charges programmées) est installé, SEE lit chaque voiture et met sa charge dans le plan, sans rien commander à la voiture :
 
 - **en heures creuses**, la charge compte dans la puissance tirée du réseau, comme un gros consommateur : la recharge des batteries ralentit pour ne pas dépasser la puissance visée, et la nuit sur batterie ne vide pas les batteries dans la voiture (au prix creux, ce serait de l'énergie rachetée plus tard avec des pertes) ;
 - **en heures pleines**, l'énergie que les batteries peuvent fournir est gardée pour cette heure-là (elle entre dans le besoin de la nuit) ; au-delà de leur puissance, le réseau complète ; le soleil du moment couvre d'abord la voiture.
 
-La fenêtre va de l'heure de début à la fin estimée par le suivi (énergie ÷ puissance apprise), jamais après l'heure de fin choisie. Sans estimation, le Chef suppose 2,3 kW, et 4 heures si l'énergie n'est pas connue (« durée supposée »). Une ligne « voiture » saisie dans les gros consommateurs est remplacée par le suivi sur ces créneaux. Attribut `ev_charges` du plan et ligne « Voiture » sur la carte, avec son « i ». Sans suivi de charge, rien ne change.
+La fenêtre va de l'heure de début à la fin estimée par le suivi (énergie ÷ puissance apprise), jamais après l'heure de fin choisie. Sans estimation, SEE suppose 2,3 kW, et 4 heures si l'énergie n'est pas connue (« durée supposée »). Une ligne « voiture » saisie dans les gros consommateurs est remplacée par le suivi sur ces créneaux. Attribut `ev_charges` du plan et ligne « Voiture » sur la carte, avec son « i ». Sans suivi de charge, rien ne change.
 
 ## Routeur solaire F1ATB
 
-Avec [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb), le Chef d'orchestre arbitre entre ballon et batteries. Si l'intégration a déjà des routeurs, l'assistant les liste directement, cochés : vous décochez ceux à ne pas piloter. Chaque routeur retenu devient un gros consommateur que les batteries n'alimentent pas.
+Avec [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb), SEE arbitre entre ballon et batteries. Si l'intégration a déjà des routeurs, l'assistant les liste directement, cochés : vous décochez ceux à ne pas piloter. Chaque routeur retenu devient un gros consommateur que les batteries n'alimentent pas.
 
-- **Batteries toujours d'abord** (par défaut) : le routeur est verrouillé (le Chef d'orchestre prend son mode et le met à l'arrêt, renouvelé toutes les 15 minutes ; rendu aussitôt au déverrouillage) tant que les batteries peuvent prendre le surplus. Il est libéré, après 2 minutes, quand elles sont pleines ou qu'elles chargent à au moins 95 % de leur puissance maximale avec du surplus qui part au réseau ; il est reverrouillé dès qu'elles se déchargent ou que leur charge passe sous 80 %.
+- **Batteries toujours d'abord** (par défaut) : le routeur est verrouillé (SEE prend son mode et le met à l'arrêt, renouvelé toutes les 15 minutes ; rendu aussitôt au déverrouillage) tant que les batteries peuvent prendre le surplus. Il est libéré, après 2 minutes, quand elles sont pleines ou qu'elles chargent à au moins 95 % de leur puissance maximale avec du surplus qui part au réseau ; il est reverrouillé dès qu'elles se déchargent ou que leur charge passe sous 80 %.
 - **Routeur d'abord** : le ballon chauffe en premier ; les batteries ne chargent que ce qu'il n'absorbe pas, jusqu'à ce qu'il soit chaud.
 - Pendant une plage ON du routeur (chauffe en heures creuses), les batteries ne se déchargent pas. La plage est bloquée si le ballon est déjà chaud ou si le soleil de demain suffit.
-- La chauffe prévue en heures creuses est comptée dans le plan de la nuit : la charge des batteries tient compte de sa puissance pour ne pas dépasser la puissance souscrite. Une note sous le routeur, dans la carte Énergie, dit ce que le Chef d'orchestre a prévu.
-- Option « Le Chef d'orchestre peut déplacer la chauffe en heures creuses » (Configurer → Routeurs solaires, désactivée par défaut) : si la plage ON dépasserait la puissance souscrite ou tombe pendant la charge des batteries (charge programmée, charge complète, calibration), le Chef d'orchestre bloque la plage du routeur et chauffe lui-même le ballon (marche forcée) à un autre moment des mêmes heures creuses, pendant la même durée, jusqu'à la température de la plage.
+- La chauffe prévue en heures creuses est comptée dans le plan de la nuit : la charge des batteries tient compte de sa puissance pour ne pas dépasser la puissance souscrite. Une note sous le routeur, dans la carte Énergie, dit ce que SEE a prévu.
+- Option « SEE peut déplacer la chauffe en heures creuses » (Configurer → Routeurs solaires, désactivée par défaut) : si la plage ON dépasserait la puissance souscrite ou tombe pendant la charge des batteries (charge programmée, charge complète, calibration), SEE bloque la plage du routeur et chauffe lui-même le ballon (marche forcée) à un autre moment des mêmes heures creuses, pendant la même durée, jusqu'à la température de la plage.
 - Si les batteries se déchargent pendant que le routeur chauffe, plus de 2 minutes, le routeur est délesté (sauf exception été : batteries au-dessus de 90 % et soleil de demain suffisant).
 - Quand le routeur l'expose, son seuil Pw est vérifié chaque heure : il doit être au moins 20 W sous la cible des batteries (par exemple −20 W).
 - Jamais d'écriture permanente dans le routeur ; il ne prend la main que sur votre accord. Routeur hors ligne, ou réglé sur « Affichage seulement » dans sa carte : aucune commande, et la protection passe par la puissance à ne pas couvrir de Zendure.
@@ -219,7 +221,23 @@ Avec [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb), le Che
 
 D'après le support Zendure, les batteries peuvent lancer une calibration automatique du niveau de charge après environ 30 jours sans charge à 100 %. Elle cherche à remplir la batterie, avec le solaire ou à défaut le réseau, et peut s'interrompre puis reprendre. Une charge à 100 % une à deux fois par mois suffit en général à l'éviter ; une décharge complète n'est pas un entretien et use la batterie ; pendant une calibration, laissez l'appareil sous tension, avec une limite de charge à 100 % et aucune puissance de sortie bloquée à 0 W. Si une calibration reste bloquée, contactez le support Zendure (modèle, numéro de série, versions, historique du SOC).
 
-Le Chef d'orchestre compte les jours depuis la dernière charge complète de chaque batterie (capteur « Charge complète »). À partir de 20 jours (réglable dans Avancé), il programme une charge à 100 % : un jour de soleil si la prévision suffit, sinon la nuit d'heures creuses la moins chère, en évitant les veilles de jour Tempo blanc ou rouge. Pendant une calibration, il la laisse aller au bout. La liste « Charge complète » (carte, entité, service `chef_orchestre_energie.full_charge`) permet de choisir : Automatique, Au prochain jour de soleil, Cette nuit, Maintenant, Ignorer pour ce cycle.
+SEE compte les jours depuis la dernière charge complète de chaque batterie (capteur « Charge complète »). À partir de 20 jours (réglable dans Avancé), il programme une charge à 100 % : un jour de soleil si la prévision suffit, sinon la nuit d'heures creuses la moins chère, en évitant les veilles de jour Tempo blanc ou rouge. Pendant une calibration, il la laisse aller au bout. La liste « Charge complète » (carte, entité, service `chef_orchestre_energie.full_charge`) permet de choisir : Automatique, Au prochain jour de soleil, Cette nuit, Maintenant, À la date choisie, Ignorer pour ce cycle.
+
+### Reporter, choisir la date et la puissance (1.4.12)
+
+- **À la date choisie** : date et heure de départ (carte, entité « Départ de la charge complète », champ `at` du service). D'ici là, aucune charge complète automatique : c'est aussi la façon de reporter celle de cette nuit. À l'heure dite, la charge part du réseau, même en heures pleines, jusqu'à 100 %. « Automatique » annule.
+- **Puissance** : de 300 W au maximum des batteries (entité « Puissance de la charge complète », champ `power_w`), avec ha-zendure-solarflow-local ≥ 1.6.0. Elle vaut pour « Maintenant », « Cette nuit » et « À la date choisie ». Une charge automatique repasse en pleine puissance si la vôtre ne permet pas de finir en heures creuses. La limite de soutirage passe toujours avant.
+- La carte montre l'énergie, le coût et l'heure de fin estimés avant de valider, et prévient si la charge tombe en heures pleines ou après la date où les batteries peuvent lancer seules leur calibration.
+- Si le pilotage est coupé ou Home Assistant arrêté à l'heure choisie, SEE attend 2 heures au plus, puis revient en automatique et prévient. Une charge déjà partie reprend après un redémarrage.
+- Une calibration lancée par la batterie elle-même ne peut être ni lancée ni reportée par SEE.
+
+```yaml
+action: chef_orchestre_energie.full_charge
+data:
+  when: scheduled
+  at: "2027-01-16 13:00:00"
+  power_w: 1500
+```
 
 ## Choisir ce qui est piloté
 
@@ -227,7 +245,7 @@ L'interrupteur général « Pilotage automatique » arrête tout. Sous lui, « P
 
 ## Diagnostics
 
-Paramètres → Appareils et services → Chef d'orchestre → ⋮ → **Télécharger les diagnostics** : journal des prévisions (prévu et réel jour par jour), profil de consommation, niveau et ombres du solaire, mélange avec la moyenne récente, rendement, plan en cours et sources trouvées. De quoi juger le modèle sans lire `.storage`. Rien n'est envoyé : le fichier n'est créé que sur demande. Noms d'entités, identifiants d'appareils, service de notification et noms des consommateurs sont masqués, mais ce sont les données de votre maison : relisez le fichier avant de le partager.
+Paramètres → Appareils et services → SEE → ⋮ → **Télécharger les diagnostics** : journal des prévisions (prévu et réel jour par jour), profil de consommation, niveau et ombres du solaire, mélange avec la moyenne récente, rendement, plan en cours et sources trouvées. De quoi juger le modèle sans lire `.storage`. Rien n'est envoyé : le fichier n'est créé que sur demande. Noms d'entités, identifiants d'appareils, service de notification et noms des consommateurs sont masqués, mais ce sont les données de votre maison : relisez le fichier avant de le partager.
 
 ## Notifications
 
@@ -242,7 +260,7 @@ Choisissez un service `notify.*` et le niveau : plan du soir et alertes, alertes
 
 ## Interface pour les autres intégrations
 
-### Ce que le Chef d'orchestre expose
+### Ce que SEE expose
 
 L'interrupteur **Pilotage automatique** (`switch`, `translation_key: auto_control`) est l'entité stable à détecter. Ses attributs :
 
@@ -250,14 +268,14 @@ L'interrupteur **Pilotage automatique** (`switch`, `translation_key: auto_contro
 | --- | --- |
 | `controlled_device_id` | Appareil piloté (batterie ou Groupe) |
 | `controlled_device_ids` | Appareils réellement pilotés : batterie ou Groupe et ses membres (si le pilotage des batteries est actif), routeurs dont il a la main |
-| `controlled_entities` | Entités que le Chef d'orchestre commande : mode, limite de soutirage, SOC cible, plafonds et puissance à ne pas couvrir (Zendure ≥ 1.6.0), et SOC min/max de chaque batterie |
+| `controlled_entities` | Entités que SEE commande : mode, limite de soutirage, SOC cible, plafonds et puissance à ne pas couvrir (Zendure ≥ 1.6.0), et SOC min/max de chaque batterie |
 | `interface_version` | `1` |
 
 Quand le pilotage est actif, il se déclare aussi auprès de ha-zendure-solarflow-local (≥ 1.5.0) par le service `zendure_local.set_external_control` (`device_id`, `active`, `controller`, `controlled_keys`), à l'activation puis toutes les 15 minutes, et retire sa déclaration quand le pilotage est coupé. Sans renouvellement pendant 30 minutes, la carte Zendure réaffiche seule tous ses réglages. Avec une version plus ancienne de Zendure, rien n'est déclaré et le reste fonctionne.
 
 ### Ce qu'il lit
 
-Le Chef d'orchestre ne lit les autres intégrations que par leurs contrats publics :
+SEE ne lit les autres intégrations que par leurs contrats publics :
 
 - ha-tarifs-electricite (clés en français) : service `tarifs_electricite.previsions` (et son champ `couleurs_tempo` avec Tarifs ≥ 1.4.0), capteurs `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` ; `prix_revente` (≥ 1.2.0) s'il existe, 0 sinon ;
 - ha-zendure-solarflow-local (clés en anglais) : `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, et par batterie `min_soc` et `soc_set` (sans eux, la réserve est désactivée avec une alerte dans Réparations) ; en 1.6.0, `charge_power_limit`, `discharge_power_limit`, `excluded_power` et par batterie `calibrating`, détectés par leur présence ; compteurs `energy_charged`, `energy_discharged`, `energy_grid_input`, `energy_output_home` (rendement côté prise) ; en 1.7.0, `energy_charged_grid`, `energy_charged_solar`, `stored_energy_grid` (attribut `initial_share`), `stored_energy_solar` et `stored_solar_share`, facultatifs ;
@@ -265,7 +283,7 @@ Le Chef d'orchestre ne lit les autres intégrations que par leurs contrats publi
 - Rentabilité solaire (domaine `solar_payback`), si elle est installée : `storage_cost` de chaque batterie (moyenne pondérée par l'attribut `usable_capacity`) ;
 - ha-routeur-f1atb ≥ 1.1.0 (domaine `f1atb_routeur`) : services `set_external_control` (clé `mode` seulement) et `set_mode` (avec `controller`) ; entités `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` (`load_power`, `on_slot_active`, `routing_power_threshold` lues si elles existent).
 
-Les clés techniques du Chef d'orchestre (entités, valeurs, attributs, services) sont en anglais ; les noms affichés sont traduits.
+Les clés techniques de SEE (entités, valeurs, attributs, services) sont en anglais ; les noms affichés sont traduits.
 
 ## Licence
 

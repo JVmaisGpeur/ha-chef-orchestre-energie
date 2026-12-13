@@ -1,9 +1,10 @@
 {
+  "title": "SEE – Superviseur d'énergie électrique",
   "config": {
     "step": {
       "user": {
         "title": "Détection",
-        "description": "Intégrations trouvées sur votre Home Assistant :\n\n- Batterie — ha-zendure-solarflow-local (obligatoire, ≥ {battery_min}) : {battery_found}\n- Prévision solaire (obligatoire) : {solar_found}\n- Tarifs — ha-tarifs-electricite (recommandée, ≥ {tariff_min}) : {tariff_found}\n- Routeur solaire — ha-routeur-f1atb (facultative) : {router_found}\n\nSans Tarifs Électricité, le Chef d'orchestre s'installe mais ne pilote pas : il lui faut les prix et les heures creuses ({tariff_url}). Tout le reste (puissance souscrite, offre, prix, heures creuses, modes et SOC de la batterie) est lu dans ces intégrations : rien à ressaisir."
+        "description": "Intégrations trouvées sur votre Home Assistant :\n\n- Batterie — ha-zendure-solarflow-local (obligatoire, ≥ {battery_min}) : {battery_found}\n- Prévision solaire (obligatoire) : {solar_found}\n- Tarifs — ha-tarifs-electricite (recommandée, ≥ {tariff_min}) : {tariff_found}\n- Routeur solaire — ha-routeur-f1atb (facultative) : {router_found}\n\nSans Tarifs Électricité, SEE s'installe mais ne pilote pas : il lui faut les prix et les heures creuses ({tariff_url}). Tout le reste (puissance souscrite, offre, prix, heures creuses, modes et SOC de la batterie) est lu dans ces intégrations : rien à ressaisir."
       },
       "sources": {
         "title": "Sources",
@@ -71,12 +72,12 @@
           "auto_start": "Activer le pilotage maintenant"
         },
         "data_description": {
-          "auto_start": "Laissez coché pour que le Chef d'orchestre pilote la batterie dès cette nuit. Sinon il calcule le plan sans rien piloter."
+          "auto_start": "Laissez coché pour que SEE pilote la batterie dès cette nuit. Sinon il calcule le plan sans rien piloter."
         }
       },
       "routers": {
         "title": "Routeurs solaires",
-        "description": "Routeurs F1ATB trouvés dans ha-routeur-f1atb. Décochez ceux que le Chef d'orchestre ne doit pas piloter : votre validation vaut accord pour qu'il en prenne la main. Chaque routeur retenu devient un gros consommateur que les batteries n'alimentent pas.",
+        "description": "Routeurs F1ATB trouvés dans ha-routeur-f1atb. Décochez ceux que SEE ne doit pas piloter : votre validation vaut accord pour qu'il en prenne la main. Chaque routeur retenu devient un gros consommateur que les batteries n'alimentent pas.",
         "data": {
           "routers": "Routeurs à piloter",
           "router_priority": "Priorité du surplus solaire"
@@ -91,7 +92,7 @@
       },
       "router_question": {
         "title": "Routeur solaire",
-        "description": "Avez-vous un routeur solaire pour le chauffe-eau ? Pour un routeur F1ATB, installez d'abord ha-routeur-f1atb ({router_url}) : le Chef d'orchestre pourra alors le piloter. Pour un autre routeur, déclarez simplement le chauffe-eau comme gros consommateur à l'étape suivante.",
+        "description": "Avez-vous un routeur solaire pour le chauffe-eau ? Pour un routeur F1ATB, installez d'abord ha-routeur-f1atb ({router_url}) : SEE pourra alors le piloter. Pour un autre routeur, déclarez simplement le chauffe-eau comme gros consommateur à l'étape suivante.",
         "data": {
           "router_kind": "Votre routeur"
         }
@@ -282,11 +283,11 @@
           "router_priority": "Priorité du surplus solaire",
           "summer_soc": "Exception été : SOC des batteries à partir duquel le routeur n'est pas délesté",
           "router_daily_kwh": "Besoin quotidien du ballon (si l'historique manque)",
-          "router_shift": "Le Chef d'orchestre peut déplacer la chauffe en heures creuses"
+          "router_shift": "SEE peut déplacer la chauffe en heures creuses"
         },
         "data_description": {
           "summer_soc": "Au-dessus, et si le soleil de demain suffit à recharger les batteries, la surveillance laisse le routeur chauffer (90 % par défaut).",
-          "router_shift": "Désactivé par défaut. Quand la plage ON du routeur dépasserait la puissance souscrite ou tomberait pendant la charge des batteries (charge programmée, charge complète, calibration), le Chef d'orchestre la bloque et chauffe le ballon lui-même à un autre moment des mêmes heures creuses, pendant la même durée, jusqu'à la température de la plage. Sinon la plage ON du routeur reste telle quelle."
+          "router_shift": "Désactivé par défaut. Quand la plage ON du routeur dépasserait la puissance souscrite ou tomberait pendant la charge des batteries (charge programmée, charge complète, calibration), SEE la bloque et chauffe le ballon lui-même à un autre moment des mêmes heures creuses, pendant la même durée, jusqu'à la température de la plage. Sinon la plage ON du routeur reste telle quelle."
         }
       },
       "router_usage": {
@@ -364,6 +365,7 @@
         "next_sun": "Au prochain jour de soleil",
         "tonight": "Cette nuit",
         "now": "Maintenant",
+        "scheduled": "À la date choisie",
         "skip": "Ignorer pour ce cycle"
       }
     },
@@ -573,6 +575,7 @@
           "next_sun": "Au prochain jour de soleil",
           "tonight": "Cette nuit",
           "now": "Maintenant",
+          "scheduled": "À la date choisie",
           "skip": "Ignorer pour ce cycle"
         }
       },
@@ -592,6 +595,9 @@
       },
       "reserve_soc": {
         "name": "Réserve si non rentable"
+      },
+      "full_charge_power": {
+        "name": "Puissance de la charge complète"
       }
     },
     "binary_sensor": {
@@ -608,6 +614,11 @@
       "day_start_time": {
         "name": "Heure de début de journée"
       }
+    },
+    "datetime": {
+      "full_charge_at": {
+        "name": "Départ de la charge complète"
+      }
     }
   },
   "issues": {
@@ -617,7 +628,7 @@
         "step": {
           "confirm": {
             "title": "Votre propre SOC min",
-            "description": "Le SOC min retenu comme votre réglage vaut la réserve ({reserve} %) : c'est sans doute une réserve restée sur la batterie. Le Chef d'orchestre garde votre dernier réglage connu et le rend. Choisissez votre propre SOC min : 5 % est le réglage habituel de Zendure. Ne choisissez {reserve} % que si c'est vraiment votre réglage.",
+            "description": "Le SOC min retenu comme votre réglage vaut la réserve ({reserve} %) : c'est sans doute une réserve restée sur la batterie. SEE garde votre dernier réglage connu et le rend. Choisissez votre propre SOC min : 5 % est le réglage habituel de Zendure. Ne choisissez {reserve} % que si c'est vraiment votre réglage.",
             "data": {
               "min_soc": "Votre SOC min"
             }
@@ -630,7 +641,7 @@
     },
     "integration_version": {
       "title": "{name} absente ou trop ancienne",
-      "description": "Le Chef d'orchestre énergie a besoin de {name} {minimum} ou plus récente (trouvée : {found}). Le pilotage est suspendu jusqu'à sa mise à jour."
+      "description": "SEE a besoin de {name} {minimum} ou plus récente (trouvée : {found}). Le pilotage est suspendu jusqu'à sa mise à jour."
     },
     "missing_entities": {
       "title": "Entités nécessaires introuvables",
@@ -638,7 +649,7 @@
     },
     "subscribed_power_missing": {
       "title": "Puissance souscrite non renseignée",
-      "description": "Renseignez-la dans Tarifs Électricité (Configurer) ou dans les options Puissance du Chef d'orchestre. Sans elle, aucune charge ne peut être planifiée sans risque."
+      "description": "Renseignez-la dans Tarifs Électricité (Configurer) ou dans les options Puissance de SEE. Sans elle, aucune charge ne peut être planifiée sans risque."
     },
     "no_solar_forecast": {
       "title": "Aucune prévision solaire depuis 24 h",
@@ -654,7 +665,7 @@
     },
     "reserve_unavailable": {
       "title": "Réserve de SOC impossible à appliquer",
-      "description": "Le Chef d'orchestre ne trouve pas les réglages SOC min et SOC max des batteries. Mettez à jour ha-zendure-solarflow-local : sans eux, la réserve de 50 % et le passage à 100 % les jours de soleil sont désactivés ; le reste du pilotage fonctionne."
+      "description": "SEE ne trouve pas les réglages SOC min et SOC max des batteries. Mettez à jour ha-zendure-solarflow-local : sans eux, la réserve de 50 % et le passage à 100 % les jours de soleil sont désactivés ; le reste du pilotage fonctionne."
     },
     "full_charge_late": {
       "title": "Charge complète des batteries en retard",
@@ -662,7 +673,7 @@
     },
     "router_found": {
       "title": "Routeur solaire disponible",
-      "description": "ha-routeur-f1atb propose des routeurs que le Chef d'orchestre ne pilote pas encore : {routers}. Pour les ajouter, ouvrez Configurer → Routeurs solaires. Le Chef d'orchestre ne prend jamais la main sans votre accord."
+      "description": "ha-routeur-f1atb propose des routeurs que SEE ne pilote pas encore : {routers}. Pour les ajouter, ouvrez Configurer → Routeurs solaires. SEE ne prend jamais la main sans votre accord."
     },
     "router_threshold": {
       "title": "Seuil du routeur à corriger",
@@ -670,19 +681,22 @@
     },
     "solar_level_bound": {
       "title": "Correction du solaire bloquée à sa limite",
-      "description": "La production réelle s'écarte tellement de la prévision solaire que la correction du Chef reste bloquée à sa limite ({level}) depuis 7 jours : le plan sous-estime ou surestime le soleil. Vérifiez l'intégration de prévision (puissance crête, inclinaison, orientation) et le capteur de production réelle."
+      "description": "La production réelle s'écarte tellement de la prévision solaire que la correction de SEE reste bloquée à sa limite ({level}) depuis 7 jours : le plan sous-estime ou surestime le soleil. Vérifiez l'intégration de prévision (puissance crête, inclinaison, orientation) et le capteur de production réelle."
     },
     "router_energy_counted": {
       "title": "Énergie du chauffe-eau comptée dans le besoin",
-      "description": "Le Chef d'orchestre ne peut pas lire l'énergie envoyée à ces chauffe-eau : {routers}. Leur énergie reste donc dans le besoin des heures pleines que les batteries doivent couvrir, ce qui peut faire charger trop. Vérifiez que ha-routeur-f1atb fournit le capteur « Énergie routée totale », puis ouvrez Configurer → Gros consommateurs."
+      "description": "SEE ne peut pas lire l'énergie envoyée à ces chauffe-eau : {routers}. Leur énergie reste donc dans le besoin des heures pleines que les batteries doivent couvrir, ce qui peut faire charger trop. Vérifiez que ha-routeur-f1atb fournit le capteur « Énergie routée totale », puis ouvrez Configurer → Gros consommateurs."
     }
   },
   "exceptions": {
     "no_orchestrator": {
-      "message": "Aucun Chef d'orchestre énergie n'est configuré."
+      "message": "SEE n'est pas configuré."
+    },
+    "full_charge_needs_date": {
+      "message": "Choisissez une date et une heure à venir pour la charge complète."
     },
     "notify_title": {
-      "message": "Chef d'orchestre énergie"
+      "message": "SEE"
     },
     "notify_plan_charge": {
       "message": "Cette nuit : charge de {energy} jusqu'à {soc} %, début {start}. Gain estimé {gain}."
@@ -703,13 +717,16 @@
       "message": "Charge complète prévue avec le soleil pour {batteries} : SOC maximum à 100 % aujourd'hui, pour éviter la calibration automatique."
     },
     "notify_full_charge_tonight": {
-      "message": "Charge complète prévue cette nuit en heures creuses pour {batteries}, pour éviter la calibration automatique."
+      "message": "Charge complète prévue cette nuit en heures creuses pour {batteries}, pour éviter la calibration automatique. Pour la reporter : « Charge complète » dans la carte SEE — Énergie."
     },
     "notify_full_charge_now": {
       "message": "Charge complète en cours pour {batteries}, comme demandé."
     },
+    "notify_full_charge_missed": {
+      "message": "La charge complète programmée n'a pas pu partir à l'heure choisie (pilotage coupé ou Home Assistant arrêté). SEE revient en automatique : choisissez une autre date si besoin."
+    },
     "notify_snow": {
-      "message": "Neige sur les panneaux ? Répondez pour que le Chef compte (ou non) sur le soleil."
+      "message": "Neige sur les panneaux ? Répondez pour que SEE compte (ou non) sur le soleil."
     },
     "notify_snow_yes": {
       "message": "Oui"
@@ -760,13 +777,21 @@
         },
         "when": {
           "name": "Quand",
-          "description": "auto, next_sun, tonight, now ou skip."
+          "description": "auto, next_sun, tonight, now, scheduled (avec « Départ ») ou skip."
+        },
+        "at": {
+          "name": "Départ",
+          "description": "Date et heure de départ, pour « À la date choisie » : la charge part du réseau à ce moment, même en heures pleines."
+        },
+        "power_w": {
+          "name": "Puissance",
+          "description": "Puissance de charge en watts, gardée pour les charges complètes suivantes. Au maximum des batteries : pleine puissance. Demande ha-zendure-solarflow-local 1.6.0."
         }
       }
     },
     "snow_answer": {
       "name": "Neige sur les panneaux",
-      "description": "Dit au Chef si les panneaux sont couverts de neige.",
+      "description": "Dit à SEE si les panneaux sont couverts de neige.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",
@@ -804,7 +829,7 @@
     },
     "plan_usage": {
       "name": "Annoncer un usage du soir",
-      "description": "« Je cuisine » : ajoute un usage au besoin de ce soir ou de demain soir. Le Chef ne charge jamais au prix fort : annoncez avant la charge de nuit.",
+      "description": "« Je cuisine » : ajoute un usage au besoin de ce soir ou de demain soir. SEE ne charge jamais au prix fort : annoncez avant la charge de nuit.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",

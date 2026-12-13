@@ -13,7 +13,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback
 ) -> None:
     orch = entry.runtime_data
-    async_add_entities([GainThreshold(orch, "gain_threshold"), ReserveSoc(orch, "reserve_soc")])
+    async_add_entities([GainThreshold(orch, "gain_threshold"), ReserveSoc(orch, "reserve_soc"), FullChargePower(orch, "full_charge_power")])
 
 
 class GainThreshold(ChefEntity, NumberEntity):
@@ -46,3 +46,28 @@ class ReserveSoc(ChefEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.orch.async_set_reserve_soc(value)
+
+
+class FullChargePower(ChefEntity, NumberEntity):
+    """Puissance de la charge complète (v1.4.12) ; au maximum, pleine puissance."""
+
+    _attr_native_min_value = 300
+    _attr_native_step = 50
+    _attr_native_unit_of_measurement = "W"
+    _attr_mode = NumberMode.SLIDER
+    _attr_icon = "mdi:battery-charging-high"
+
+    @property
+    def available(self) -> bool:
+        return self.orch.full_charge_power_max is not None
+
+    @property
+    def native_max_value(self) -> float:
+        return max(300.0, self.orch.full_charge_power_max or 2400.0)
+
+    @property
+    def native_value(self) -> float | None:
+        return self.orch.full_charge_power_w or self.orch.full_charge_power_max
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.orch.async_set_full_charge_power(value)

@@ -13,6 +13,7 @@ from homeassistant.helpers import device_registry as dr, selector
 
 from . import sources as src
 from .const import (
+    NAME,
     CHARGE_TIMINGS,
     CONF_CHARGE_TIMING,
     CONF_OUTDOOR_TEMP,
@@ -614,7 +615,7 @@ class ChefConfigFlow(ConfigFlow, domain=DOMAIN):
             data.setdefault(CONF_ROUTERS, [])
             for key in OPTIONAL_ENTITIES:
                 data.setdefault(key, None)
-            return self.async_create_entry(title="Chef d'orchestre énergie", data=data)
+            return self.async_create_entry(title=NAME, data=data)
         schema = vol.Schema({vol.Required(CONF_AUTO_START, default=True): selector.BooleanSelector()})
         return self.async_show_form(
             step_id="recap", data_schema=schema, description_placeholders=self._recap_placeholders()

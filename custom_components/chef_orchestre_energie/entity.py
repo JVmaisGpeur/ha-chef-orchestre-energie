@@ -5,12 +5,12 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN, VERSION
+from .const import DOMAIN, MODEL, VERSION
 from .manager import Orchestrator
 
 
 class ChefEntity(Entity):
-    """Entité rattachée à l'appareil « Chef d'orchestre énergie »."""
+    """Entité rattachée à l'appareil « SEE »."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -24,7 +24,7 @@ class ChefEntity(Entity):
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
             manufacturer="JVmaisGpeur",
-            model="Chef d'orchestre énergie",
+            model=MODEL,
             sw_version=VERSION,
             entry_type=DeviceEntryType.SERVICE,
             configuration_url=f"homeassistant://config/integrations/integration/{DOMAIN}",

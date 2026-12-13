@@ -13,6 +13,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_call_later,
@@ -82,6 +83,7 @@ from .const import (
     CONF_WEAR_SOURCE,
     CONTROL_INTERVAL_S,
     CONTROLLER_NAME,
+    OLD_NAME,
     EXTERNAL_CONTROL_RENEW_MIN,
     EXTERNAL_CONTROL_SERVICE,
     INTERFACE_VERSION,
@@ -130,6 +132,7 @@ from .forecast import recent_solar_mean
 from .days import DAY_STARTS, DEFAULT_DAY_START, DEFAULT_DAY_TIME
 from .fullcharge import (
     ACTION_NOW,
+    ACTION_SCHEDULED,
     ACTION_SUN,
     ACTION_TONIGHT,
     CALIBRATION_DAYS,
@@ -169,6 +172,7 @@ from .planner import (
     Plan,
     Settings,
     Step,
+    apply_full_charge,
     compute_plan_with_reserve,
     peak_need,
     red_hold_floors,
@@ -282,6 +286,9 @@ class Orchestrator(PrecisionMixin):
         self.fc_units: list[str] = []
         self.fc_alert = False
         self._fc_notified: str | None = None
+        self.fc_power_w: float | None = None  # v1.4.12 : puissance retenue (None = pleine puissance)
+        # v1.4.12 : routeurs dont la main est peut-être encore prise sous l'ancien nom
+        self._old_name_routers: set[str] = set()
         self.unit_level: dict[str, str] = {}  # appareil → electric_level
         self.unit_cal: dict[str, str] = {}  # appareil → calibrating
         self._history_checked: set[str] = set()
@@ -431,6 +438,8 @@ class Orchestrator(PrecisionMixin):
         self.router_control = {r["device_id"]: bool(saved.get(r["device_id"], True)) for r in self.routers}
         self.fullcharge = FullChargeTracker(data.get("fullcharge"))
         self._fc_notified = data.get("fc_notified")
+        if data and data.get("controller") != CONTROLLER_NAME:
+            self._old_name_routers = {r["device_id"] for r in self.routers}
         self._precision_restore(data)
         ov = data.get("override")
         if ov and dt_util.parse_datetime(ov.get("until", "")) and dt_util.parse_datetime(
@@ -467,6 +476,7 @@ class Orchestrator(PrecisionMixin):
             "router_control": self.router_control,
             "fullcharge": self.fullcharge.dump(),
             "fc_notified": self._fc_notified,
+            "controller": CONTROLLER_NAME,
             **self._precision_dump(),
         }
 
@@ -518,12 +528,51 @@ class Orchestrator(PrecisionMixin):
         await self._async_control_routers(dt_util.now())
         self._notify_listeners()
 
-    async def async_set_full_charge(self, request: str) -> None:
-        """Demande de charge complète (N3) : auto, next_sun, tonight, now, skip."""
+    async def async_set_full_charge(
+        self, request: str, at: datetime | None = None, power_w: float | None = None
+    ) -> None:
+        """Demande de charge complète (N3) : auto, next_sun, tonight, now, scheduled, skip.
+
+        v1.4.12 : `at` (départ, pour « scheduled » ; sans elle, la date déjà choisie) et
+        `power_w` (puissance, gardée pour les charges complètes suivantes)."""
+        now = dt_util.now()
         socs = {u: src.state_float(self.hass, self.unit_level.get(u)) for u in self.units}
-        self.fullcharge.set_request(request, self.units, dt_util.now(), socs)
+        when = dt_util.as_local(at) if at is not None else self.fullcharge.at
+        try:
+            self.fullcharge.set_request(request, self.units, now, socs, when)
+        except ValueError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="full_charge_needs_date"
+            ) from err
+        if power_w is not None:
+            self._set_full_charge_power(power_w)
         self._save()
         await self.async_update_plan()
+
+    def _set_full_charge_power(self, power_w: float) -> None:
+        """Au maximum de la batterie ou au-delà : pleine puissance (aucun plafond)."""
+        top = self.full_charge_power_max
+        self.fullcharge.power_w = None if top is not None and power_w >= top else float(power_w)
+
+    async def async_set_full_charge_power(self, power_w: float) -> None:
+        self._set_full_charge_power(power_w)
+        self._save()
+        await self.async_update_plan()
+
+    @property
+    def full_charge_power_max(self) -> float | None:
+        """Plus forte puissance réglable ; None si Zendure ne permet pas de la limiter (< 1.6.0)."""
+        if not self.ceilings_ok:
+            return None
+        return self._entity_max(self.ceiling_entities.get("charge_power_limit"))
+
+    @property
+    def full_charge_power_w(self) -> float | None:
+        """Puissance choisie pour la charge complète, None = pleine puissance."""
+        top, chosen = self.full_charge_power_max, self.fullcharge.power_w
+        if top is None or chosen is None or chosen >= top:
+            return None
+        return chosen
 
     @property
     def battery_piloted(self) -> bool:
@@ -1174,7 +1223,8 @@ class Orchestrator(PrecisionMixin):
                 now, daylight_overflow(plan) >= battery.capacity_kwh * 0.05, plan.window_end
             )
             if action == ACTION_TONIGHT and override is None:
-                plan = compute_plan_with_reserve(steps, battery, settings, Override("charge", 100.0), None)
+                plan = self._plan_tonight_full(steps, battery, settings, None)
+            self._apply_chosen_charge(plan, steps, battery, settings, now)
             return plan
         mins, maxs = [], []
         for t in self._soc_targets():
@@ -1195,14 +1245,40 @@ class Orchestrator(PrecisionMixin):
         action = self._decide_full_charge(now, sunny, plan.window_end)
         if action == ACTION_TONIGHT and override is None:
             full = replace(base, soc_max=100.0, grid_soc_max=100.0)
-            plan = compute_plan_with_reserve(steps, full, settings, Override("charge", 100.0), reserve)
+            plan = self._plan_tonight_full(steps, full, settings, reserve)
             self.full_charge = True
         elif action in (ACTION_SUN, ACTION_NOW) or calibrating or (self.full_charge and user_max < 100):
             self.full_charge = True
             full = replace(base, soc_max=100.0)
             plan = compute_plan_with_reserve(steps, full, settings, override, reserve)
+        self._apply_chosen_charge(plan, steps, base, settings, now)
         self._save()
         return plan
+
+    def _plan_tonight_full(self, steps, battery: Battery, settings, reserve) -> Plan:
+        """Charge complète de cette nuit, à la puissance choisie (v1.4.12).
+
+        Demandée par l'utilisateur : sa puissance est respectée, et le plan dit si la charge ne
+        finira pas en heures creuses. Automatique : pleine puissance si la sienne ne suffit pas."""
+        charge = Override("charge", 100.0)
+        self.fc_power_w = self.full_charge_power_w
+        plan = compute_plan_with_reserve(
+            steps, battery, replace(settings, charge_cap_w=self.fc_power_w), charge, reserve
+        )
+        if self.fc_power_w is not None and plan.may_not_finish and self.fullcharge.request != "tonight":
+            self.fc_power_w = None
+            plan = compute_plan_with_reserve(steps, battery, settings, charge, reserve)
+        return plan
+
+    def _apply_chosen_charge(self, plan: Plan, steps, battery: Battery, settings, now: datetime) -> None:
+        """v1.4.12 : charge complète immédiate ou à la date choisie, montrée dans le plan."""
+        if self.fc_action not in (ACTION_NOW, ACTION_SCHEDULED) or not plan.steps:
+            return
+        self.fc_power_w = self.full_charge_power_w
+        start = now if self.fc_action == ACTION_NOW else max(now, self.fullcharge.at or now)
+        plan.full = apply_full_charge(
+            plan, steps, battery, settings, start, self.fc_power_w or battery.max_charge_w
+        )
 
     @property
     def calibrating_units(self) -> list[str]:
@@ -1223,7 +1299,9 @@ class Orchestrator(PrecisionMixin):
             auto_enabled=bool(self.cfg[CONF_FULL_CHARGE_AUTO]),
             sunny=sunny,
             tonight_ok=tonight_ok,
+            ready=self.battery_piloted and self.sources_ok,
         )
+        self.fc_power_w = None  # fixée ensuite pour une charge au réseau
         self.fc_action, self.fc_units, self.fc_alert = action, units, alert
         days = self.fullcharge.max_days(self.units, now)
         self._issue("full_charge_late", alert, "full_charge_late", {"days": str(round(days or 0))})
@@ -1377,6 +1455,18 @@ class Orchestrator(PrecisionMixin):
         if self._observe_full_charge(dt_util.now()):
             await self.async_update_plan()
             return
+        # v1.4.12 : l'heure choisie pour la charge complète est arrivée
+        fc = self.fullcharge
+        if (
+            fc.request == "scheduled"
+            and not fc.started
+            and fc.at is not None
+            and dt_util.now() >= fc.at
+            and self.battery_piloted
+            and self.sources_ok
+        ):
+            await self.async_update_plan()
+            return
         # v1.4.2 (Q5) : signes de neige ; un changement refait le plan
         try:
             snow_changed = await self._async_snow_tick(dt_util.now())
@@ -1448,7 +1538,8 @@ class Orchestrator(PrecisionMixin):
                 mode = MODE_SMART_CHARGE  # ne décharge plus, stocke encore un éventuel surplus
         night = plan.window_end.isoformat() if plan.window_end else None
         if mode == MODE_GRID_CHARGE:
-            self._charging_night = night
+            if self.fc_action != ACTION_NOW:  # une charge de jour n'avance pas celle de la nuit
+                self._charging_night = night
         elif (
             plan.state == PLAN_CHARGE
             and night is not None
@@ -1672,6 +1763,8 @@ class Orchestrator(PrecisionMixin):
                 spread = self._spread_ceiling_w(now)
                 if spread is not None:
                     value = min(value, spread)
+                if self._battery_mode == MODE_GRID_CHARGE and self.fc_power_w is not None:
+                    value = min(value, self.fc_power_w)  # v1.4.12 : puissance choisie
                 await self._write_key("charge_power_limit", round(value / 10) * 10, now, delta=100)
             if maxd is not None:
                 await self._write_key("discharge_power_limit", 0.0 if no_discharge else maxd, now, delta=1)
@@ -2019,6 +2112,12 @@ class Orchestrator(PrecisionMixin):
                 await self._async_release_routers([dev], reset_logic=False)
             return
         mode = "forced" if dec.force else "off"
+        if dev in self._old_name_routers:
+            # Le routeur refuse un autre nom tant que l'ancien tient (30 min) : il est rendu d'abord
+            self._old_name_routers.discard(dev)
+            await self._router_call(
+                EXTERNAL_CONTROL_SERVICE, {"device_id": dev, "active": False, "controller": OLD_NAME}
+            )
         if sent and sent.get("mode", "off") == mode and now - sent["at"] < timedelta(minutes=ROUTER_RENEW_MIN):
             return
         keys = list(ROUTER_CONTROLLED_KEYS)
@@ -2073,7 +2172,32 @@ class Orchestrator(PrecisionMixin):
             "full_charge_now_cost": round(kwh * price, 2) if price is not None else None,
         }
 
+    def full_charge_attributes(self) -> dict[str, Any]:
+        """v1.4.12 : date, puissance et estimation de la charge complète (cartes)."""
+        fc, plan = self.fullcharge, self.plan
+        full = plan.full if plan else None
+        tonight = plan is not None and self.fc_action == ACTION_TONIGHT
+        cap = src.state_float(self.hass, self.battery_entities.get("usable_capacity"))
+        due = [d for d in (fc.calibration_due(u) for u in self.units) if d is not None]
+        end = full.end if full else (plan.charge_end if tonight else None)
+        return {
+            "full_charge_at": fc.at.isoformat() if fc.at else None,
+            "full_charge_power": self.full_charge_power_w,
+            "full_charge_power_max": self.full_charge_power_max,
+            "full_charge_power_used": self.fc_power_w,
+            "full_charge_end": end.isoformat() if end else None,
+            "full_charge_kwh": full.grid_kwh if full else (round(plan.grid_energy_kwh, 2) if tonight else None),
+            "full_charge_cost": full.cost if full else None,
+            "full_charge_peak_kwh": full.peak_kwh if full else None,
+            # Énergie à acheter par point de niveau : estimation de la carte avant de valider
+            "full_charge_kwh_per_point": round(cap / 100 / max(0.5, self.efficiency_used ** 0.5), 4) if cap else None,
+            "full_charge_calibration": min(due).isoformat() if due else None,
+        }
+
     async def _async_notify_full_charge(self) -> None:
+        if self.fullcharge.missed:
+            self.fullcharge.missed = False
+            await self._async_send("notify_full_charge_missed", {})
         action = self.fc_action
         if action not in (ACTION_SUN, ACTION_TONIGHT, ACTION_NOW):
             return
@@ -2382,7 +2506,7 @@ class Orchestrator(PrecisionMixin):
             texts = await async_get_translations(self.hass, "en", "exceptions", {DOMAIN})
         base = f"component.{DOMAIN}.exceptions"
         message = texts.get(f"{base}.{key}.message", key)
-        title = texts.get(f"{base}.notify_title.message", "Chef d'orchestre")
+        title = texts.get(f"{base}.notify_title.message", CONTROLLER_NAME)
         try:
             message = message.format(**placeholders)
         except (KeyError, IndexError):

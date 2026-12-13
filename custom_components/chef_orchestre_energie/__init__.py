@@ -1,4 +1,4 @@
-"""Chef d'orchestre énergie : pilote les batteries selon les tarifs et le soleil."""
+"""SEE, superviseur d'énergie électrique (ex-Chef d'orchestre énergie) : pilote les batteries selon les tarifs et le soleil."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from homeassistant.loader import async_get_integration
 from .const import (
     DOMAIN,
     FULL_CHARGE_OPTIONS,
+    NAME,
+    OLD_NAME,
     PLATFORMS,
     SERVICE_FORCE_NIGHT,
     SERVICE_FULL_CHARGE,
@@ -43,6 +45,9 @@ SCHEMA_FULL_CHARGE = vol.Schema(
     {
         vol.Optional("config_entry_id"): cv.string,
         vol.Required("when"): vol.In(FULL_CHARGE_OPTIONS),
+        # v1.4.12 : départ (pour « scheduled ») et puissance
+        vol.Optional("at"): cv.datetime,
+        vol.Optional("power_w"): vol.All(vol.Coerce(float), vol.Range(min=300, max=20000)),
     }
 )
 
@@ -119,7 +124,7 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 
     async def _full_charge(call: ServiceCall) -> None:
         for orch in _targets(hass, call):
-            await orch.async_set_full_charge(call.data["when"])
+            await orch.async_set_full_charge(call.data["when"], call.data.get("at"), call.data.get("power_w"))
 
     hass.services.async_register(DOMAIN, SERVICE_FULL_CHARGE, _full_charge, SCHEMA_FULL_CHARGE)
 
@@ -151,6 +156,9 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ChefConfigEntry) -> bool:
+    if entry.title == OLD_NAME:
+        # v1.4.12 : nouveau nom ; un titre choisi par l'utilisateur n'est jamais touché
+        hass.config_entries.async_update_entry(entry, title=NAME)
     orch = Orchestrator(hass, entry)
     entry.runtime_data = orch
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

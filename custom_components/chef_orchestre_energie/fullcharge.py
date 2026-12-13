@@ -17,8 +17,12 @@ LATE_MARGIN_DAYS = 3  # à J-3 on charge même la veille d'un jour cher
 ACTION_SUN = "sun"  # SOC max à 100 % pour la journée, sans réseau
 ACTION_TONIGHT = "tonight"  # charge réseau jusqu'à 100 % pendant les heures creuses
 ACTION_NOW = "now"  # charge immédiate jusqu'à 100 %
+ACTION_SCHEDULED = "scheduled"  # v1.4.12 : date choisie, pas encore arrivée
 
-REQUESTS = ("auto", "next_sun", "tonight", "now", "skip")
+SCHEDULE_LATE_MAX = timedelta(hours=2)  # au-delà, une date manquée n'est plus rattrapée
+SCHEDULE_PAST_OK = timedelta(minutes=5)  # date saisie à l'instant : départ immédiat
+
+REQUESTS = ("auto", "next_sun", "tonight", "now", "scheduled", "skip")
 
 
 def _parse(value: str | None) -> datetime | None:
@@ -39,6 +43,14 @@ class FullChargeTracker:
         self.estimated: set[str] = set(data.get("estimated", []))
         self.request: str = data.get("request", "auto") if data.get("request") in REQUESTS else "auto"
         self.request_units: list[str] = list(data.get("request_units", []))
+        # v1.4.12 : date et heure choisies, charge déjà partie, puissance (None = pleine puissance)
+        self.at: datetime | None = _parse(data.get("at"))
+        self.started = bool(data.get("started", False))
+        self.missed = False  # date passée sans pouvoir charger (notification)
+        power = data.get("power_w")
+        self.power_w: float | None = float(power) if power else None
+        if self.request == "scheduled" and self.at is None:
+            self.request, self.request_units = "auto", []
 
     def dump(self) -> dict:
         return {
@@ -46,6 +58,9 @@ class FullChargeTracker:
             "estimated": sorted(self.estimated),
             "request": self.request,
             "request_units": self.request_units,
+            "at": self.at.isoformat() if self.at else None,
+            "started": self.started,
+            "power_w": self.power_w,
         }
 
     # ------------------------------------------------------------ suivi
@@ -65,10 +80,12 @@ class FullChargeTracker:
             return False
         self.last_full[unit] = now.isoformat()
         self.estimated.discard(unit)
+        if self.request == "scheduled" and not self.started:
+            return False  # la date choisie tient, même si le soleil a rempli la batterie d'ici là
         if self.request != "auto" and unit in self.request_units:
             self.request_units = [u for u in self.request_units if u != unit]
             if not self.request_units:
-                self.request = "auto"
+                self.request, self.at, self.started = "auto", None, False
                 return True
         return False
 
@@ -93,11 +110,29 @@ class FullChargeTracker:
         return max(values) if values else None
 
     # ------------------------------------------------------------ commande
-    def set_request(self, request: str, units: list[str], now: datetime, socs: dict[str, float | None]) -> None:
-        """Demande manuelle (carte, entité, service). « auto » annule la demande."""
+    def set_request(
+        self,
+        request: str,
+        units: list[str],
+        now: datetime,
+        socs: dict[str, float | None],
+        at: datetime | None = None,
+    ) -> None:
+        """Demande manuelle (carte, entité, service). « auto » annule la demande.
+
+        « scheduled » : `at` est la date et l'heure de départ ; sans elle, ou passée de plus
+        de 5 minutes, la demande est refusée (ValueError) et rien ne change."""
         if request not in REQUESTS:
             raise ValueError(request)
+        if request == "scheduled" and (at is None or at < now - SCHEDULE_PAST_OK):
+            raise ValueError(at)
         self.request = request
+        self.started = False
+        self.missed = False
+        self.at = at if request == "scheduled" else None
+        if request == "scheduled":
+            self.request_units = list(units)
+            return
         if request in ("auto", "skip"):
             self.request_units = list(units) if request == "skip" else []
             return
@@ -115,12 +150,26 @@ class FullChargeTracker:
         auto_enabled: bool,
         sunny: bool,
         tonight_ok: bool,
+        ready: bool = True,
     ) -> tuple[str | None, list[str], bool]:
         """Action à mener, batteries concernées, et alerte « 30e jour sans moment favorable ».
 
         sunny : la prévision permet d'atteindre 100 % sans réseau ;
-        tonight_ok : la nuit qui vient n'est pas la veille d'un jour cher.
+        tonight_ok : la nuit qui vient n'est pas la veille d'un jour cher ;
+        ready : les batteries peuvent être commandées (sinon une date choisie attend 2 h).
         """
+        if self.request == "scheduled" and self.at is not None:
+            if self.started:
+                return ACTION_NOW, self.request_units, False
+            if now < self.at:
+                return ACTION_SCHEDULED, self.request_units, False
+            if now - self.at <= SCHEDULE_LATE_MAX:
+                if not ready:
+                    return ACTION_SCHEDULED, self.request_units, False
+                self.started = True
+                return ACTION_NOW, self.request_units, False
+            # Date manquée (Home Assistant arrêté, pilotage coupé) : pas de départ surprise
+            self.request, self.request_units, self.at, self.missed = "auto", [], None, True
         if self.request == "now":
             return ACTION_NOW, self.request_units, False
         if self.request == "tonight":

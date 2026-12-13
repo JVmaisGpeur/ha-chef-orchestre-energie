@@ -1,9 +1,10 @@
 {
+  "title": "SEE – Supervisor for Electrical Energy",
   "config": {
     "step": {
       "user": {
         "title": "Detection",
-        "description": "Integrations found on your Home Assistant:\n\n- Battery — ha-zendure-solarflow-local (required, ≥ {battery_min}): {battery_found}\n- Solar forecast (required): {solar_found}\n- Tariffs — ha-tarifs-electricite (recommended, ≥ {tariff_min}): {tariff_found}\n- Solar router — ha-routeur-f1atb (optional): {router_found}\n\nWithout Electricity Tariffs the conductor installs but does not drive anything: it needs prices and off-peak hours ({tariff_url}). Everything else (subscribed power, offer, prices, off-peak hours, battery modes and SOC) is read from these integrations: nothing to enter again."
+        "description": "Integrations found on your Home Assistant:\n\n- Battery — ha-zendure-solarflow-local (required, ≥ {battery_min}): {battery_found}\n- Solar forecast (required): {solar_found}\n- Tariffs — ha-tarifs-electricite (recommended, ≥ {tariff_min}): {tariff_found}\n- Solar router — ha-routeur-f1atb (optional): {router_found}\n\nWithout Electricity Tariffs SEE installs but does not drive anything: it needs prices and off-peak hours ({tariff_url}). Everything else (subscribed power, offer, prices, off-peak hours, battery modes and SOC) is read from these integrations: nothing to enter again."
       },
       "sources": {
         "title": "Sources",
@@ -71,12 +72,12 @@
           "auto_start": "Turn control on now"
         },
         "data_description": {
-          "auto_start": "Leave ticked so the conductor drives the battery from tonight. Otherwise it computes the plan without driving anything."
+          "auto_start": "Leave ticked so SEE drives the battery from tonight. Otherwise it computes the plan without driving anything."
         }
       },
       "routers": {
         "title": "Solar routers",
-        "description": "F1ATB routers found in ha-routeur-f1atb. Untick the ones the conductor must not drive: confirming means you agree it takes control of them. Each router kept becomes a large load that the batteries do not power.",
+        "description": "F1ATB routers found in ha-routeur-f1atb. Untick the ones SEE must not drive: confirming means you agree it takes control of them. Each router kept becomes a large load that the batteries do not power.",
         "data": {
           "routers": "Routers to drive",
           "router_priority": "Solar surplus priority"
@@ -91,7 +92,7 @@
       },
       "router_question": {
         "title": "Solar router",
-        "description": "Do you have a solar router for the water heater? For an F1ATB router, first install ha-routeur-f1atb ({router_url}): the conductor can then drive it. For another router, simply declare the water heater as a large load in the next step.",
+        "description": "Do you have a solar router for the water heater? For an F1ATB router, first install ha-routeur-f1atb ({router_url}): SEE can then drive it. For another router, simply declare the water heater as a large load in the next step.",
         "data": {
           "router_kind": "Your router"
         }
@@ -282,11 +283,11 @@
           "router_priority": "Solar surplus priority",
           "summer_soc": "Summer exception: battery SOC from which the router is not shed",
           "router_daily_kwh": "Daily need of the water tank (if history is missing)",
-          "router_shift": "The conductor may move the off-peak heating"
+          "router_shift": "SEE may move the off-peak heating"
         },
         "data_description": {
           "summer_soc": "Above it, and if tomorrow's sun is enough to recharge the batteries, monitoring lets the router heat (90 % by default).",
-          "router_shift": "Off by default. When the router's ON slot would exceed the subscribed power or fall during the battery charge (scheduled charge, full charge, calibration), the conductor blocks it and heats the tank itself at another time of the same off-peak hours, for the same duration, until the slot's temperature. Otherwise the ON slot of the router stays as is."
+          "router_shift": "Off by default. When the router's ON slot would exceed the subscribed power or fall during the battery charge (scheduled charge, full charge, calibration), SEE blocks it and heats the tank itself at another time of the same off-peak hours, for the same duration, until the slot's temperature. Otherwise the ON slot of the router stays as is."
         }
       },
       "router_usage": {
@@ -364,6 +365,7 @@
         "next_sun": "Next sunny day",
         "tonight": "Tonight",
         "now": "Now",
+        "scheduled": "On the chosen date",
         "skip": "Skip this cycle"
       }
     },
@@ -573,6 +575,7 @@
           "next_sun": "Next sunny day",
           "tonight": "Tonight",
           "now": "Now",
+          "scheduled": "On the chosen date",
           "skip": "Skip this cycle"
         }
       },
@@ -592,6 +595,9 @@
       },
       "reserve_soc": {
         "name": "Reserve if not profitable"
+      },
+      "full_charge_power": {
+        "name": "Full charge power"
       }
     },
     "binary_sensor": {
@@ -608,6 +614,11 @@
       "day_start_time": {
         "name": "Plan day start time"
       }
+    },
+    "datetime": {
+      "full_charge_at": {
+        "name": "Full charge start"
+      }
     }
   },
   "issues": {
@@ -617,7 +628,7 @@
         "step": {
           "confirm": {
             "title": "Your own min SOC",
-            "description": "The min SOC remembered as your own setting is the reserve value ({reserve} %), most likely a reserve that stayed on the battery. The conductor keeps your last known setting and gives it back. Choose your own min SOC: 5 % is the usual Zendure setting. Choose {reserve} % only if that really is your setting.",
+            "description": "The min SOC remembered as your own setting is the reserve value ({reserve} %), most likely a reserve that stayed on the battery. SEE keeps your last known setting and gives it back. Choose your own min SOC: 5 % is the usual Zendure setting. Choose {reserve} % only if that really is your setting.",
             "data": {
               "min_soc": "Your min SOC"
             }
@@ -630,7 +641,7 @@
     },
     "integration_version": {
       "title": "{name} too old or missing",
-      "description": "The Energy conductor needs {name} {minimum} or newer (found: {found}). Control is suspended until it is updated."
+      "description": "SEE needs {name} {minimum} or newer (found: {found}). Control is suspended until it is updated."
     },
     "missing_entities": {
       "title": "Required entities not found",
@@ -638,7 +649,7 @@
     },
     "subscribed_power_missing": {
       "title": "Subscribed power not set",
-      "description": "Set it in Tarifs Électricité (Configure) or in the Power options of the Energy conductor. Without it, no charging can be planned safely."
+      "description": "Set it in Tarifs Électricité (Configure) or in the Power options of SEE. Without it, no charging can be planned safely."
     },
     "no_solar_forecast": {
       "title": "No solar forecast for 24 h",
@@ -654,7 +665,7 @@
     },
     "reserve_unavailable": {
       "title": "SOC reserve cannot be applied",
-      "description": "The conductor cannot find the min SOC and max SOC settings of the batteries. Update ha-zendure-solarflow-local: without them, the 50 % reserve and the switch to 100 % on sunny days are disabled; the rest of the control works."
+      "description": "SEE cannot find the min SOC and max SOC settings of the batteries. Update ha-zendure-solarflow-local: without them, the 50 % reserve and the switch to 100 % on sunny days are disabled; the rest of the control works."
     },
     "full_charge_late": {
       "title": "Battery full charge overdue",
@@ -662,7 +673,7 @@
     },
     "router_found": {
       "title": "Solar router available",
-      "description": "ha-routeur-f1atb offers routers the conductor does not drive yet: {routers}. To add them, open Configure → Solar routers. The conductor never takes control without your agreement."
+      "description": "ha-routeur-f1atb offers routers SEE does not drive yet: {routers}. To add them, open Configure → Solar routers. SEE never takes control without your agreement."
     },
     "router_threshold": {
       "title": "Router threshold to fix",
@@ -670,19 +681,22 @@
     },
     "solar_level_bound": {
       "title": "Solar correction stuck at its limit",
-      "description": "Actual production differs so much from the solar forecast that the Chef's correction has been stuck at its limit ({level}) for 7 days: the plan under- or over-estimates the sun. Check the forecast integration (peak power, tilt, azimuth) and the actual production sensor."
+      "description": "Actual production differs so much from the solar forecast that SEE's correction has been stuck at its limit ({level}) for 7 days: the plan under- or over-estimates the sun. Check the forecast integration (peak power, tilt, azimuth) and the actual production sensor."
     },
     "router_energy_counted": {
       "title": "Water heater energy counted in the need",
-      "description": "The conductor cannot read the energy routed to these water heaters: {routers}. Their energy therefore stays in the peak-hour need the batteries must cover, which can make the conductor charge too much. Check that ha-routeur-f1atb exposes the « Routed energy total » sensor, then open Configure → Large loads."
+      "description": "SEE cannot read the energy routed to these water heaters: {routers}. Their energy therefore stays in the peak-hour need the batteries must cover, which can make SEE charge too much. Check that ha-routeur-f1atb exposes the « Routed energy total » sensor, then open Configure → Large loads."
     }
   },
   "exceptions": {
     "no_orchestrator": {
-      "message": "No Energy conductor is configured."
+      "message": "SEE is not configured."
+    },
+    "full_charge_needs_date": {
+      "message": "Choose a future date and time for the full charge."
     },
     "notify_title": {
-      "message": "Energy conductor"
+      "message": "SEE"
     },
     "notify_plan_charge": {
       "message": "Tonight: charging {energy} up to {soc} %, starting {start}. Estimated gain {gain}."
@@ -703,13 +717,16 @@
       "message": "Full charge planned with the sun for {batteries}: max SOC at 100 % today, to avoid the automatic calibration."
     },
     "notify_full_charge_tonight": {
-      "message": "Full charge planned tonight during off-peak hours for {batteries}, to avoid the automatic calibration."
+      "message": "Full charge planned tonight at off-peak price for {batteries}, to avoid the automatic calibration. To postpone it: “Full charge” in the SEE — Énergie card."
     },
     "notify_full_charge_now": {
       "message": "Full charge in progress for {batteries}, as requested."
     },
+    "notify_full_charge_missed": {
+      "message": "The scheduled full charge could not start at the chosen time (control off or Home Assistant stopped). SEE is back to automatic: choose another date if needed."
+    },
     "notify_snow": {
-      "message": "Snow on the panels? Answer so the Chef counts on the sun, or not."
+      "message": "Snow on the panels? Answer so SEE counts on the sun, or not."
     },
     "notify_snow_yes": {
       "message": "Yes"
@@ -760,13 +777,21 @@
         },
         "when": {
           "name": "When",
-          "description": "auto, next_sun, tonight, now or skip."
+          "description": "auto, next_sun, tonight, now, scheduled (with “Start”) or skip."
+        },
+        "at": {
+          "name": "Start",
+          "description": "Start date and time, for “On the chosen date”: the charge starts from the grid at that moment, even at peak hours."
+        },
+        "power_w": {
+          "name": "Power",
+          "description": "Charging power in watts, kept for the next full charges. At the batteries' maximum: full power. Requires ha-zendure-solarflow-local 1.6.0."
         }
       }
     },
     "snow_answer": {
       "name": "Snow on the panels",
-      "description": "Tells the Chef whether the panels are covered with snow.",
+      "description": "Tells SEE whether the panels are covered with snow.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",
@@ -804,7 +829,7 @@
     },
     "plan_usage": {
       "name": "Announce an evening usage",
-      "description": "\"I'm cooking\": adds a usage to this evening's or tomorrow evening's need. The conductor never charges at peak price: announce it before the night charge.",
+      "description": "\"I'm cooking\": adds a usage to this evening's or tomorrow evening's need. SEE never charges at peak price: announce it before the night charge.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",

@@ -126,6 +126,13 @@ class Settings:
     # v1.4.8 (D4) : énergie (kWh au-dessus du SOC min) gardée à chaque pas d'heures pleines
     # pour un jour rouge proche ; None : pas de réserve sur ce pas
     red_hold: list[float | None] | None = None
+    # v1.4.12 : puissance de charge au réseau choisie pour la charge complète ; None : pleine puissance
+    charge_cap_w: float | None = None
+
+
+def _grid_w(b: Battery, s: Settings) -> float:
+    """Puissance de charge au réseau : celle de la batterie, ou moins si l'utilisateur l'a choisie."""
+    return b.max_charge_w if s.charge_cap_w is None else min(b.max_charge_w, s.charge_cap_w)
 
 
 @dataclass
@@ -189,6 +196,7 @@ class Plan:
     red_day: str | None = None  # AAAA-MM-JJ
     red_confirmed: bool | None = None
     red_keep_kwh: float | None = None
+    full: FullCharge | None = None  # v1.4.12 : charge complète immédiate ou à la date choisie
     steps: list[StepPlan] = field(default_factory=list)
 
     def step_at(self, when: datetime) -> StepPlan | None:
@@ -570,7 +578,7 @@ def _schedule_spread(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h:
     def avail(k: int) -> float:
         st = steps[k]
         base_w = st.consumption_kwh / step_h * 1000
-        return max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
+        return max(0.0, min(_grid_w(b, s), s.import_limit_w - base_w - st.loads_w))
 
     def fits(power_w: float) -> datetime | None:
         remaining = plan.grid_energy_kwh
@@ -580,10 +588,10 @@ def _schedule_spread(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h:
                 return steps[k].start + timedelta(hours=step_h)
         return None
 
-    power = spread_power_w(plan.grid_energy_kwh, (last - start) * step_h, b.max_charge_w)
+    power = spread_power_w(plan.grid_energy_kwh, (last - start) * step_h, _grid_w(b, s))
     end = fits(power)
     if end is None:
-        power = b.max_charge_w
+        power = _grid_w(b, s)
         end = fits(power)
     if end is None:
         return False
@@ -605,7 +613,7 @@ def _schedule_charge(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h:
         k -= 1
         st = steps[k]
         base_w = st.consumption_kwh / step_h * 1000
-        avail_w = max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
+        avail_w = max(0.0, min(_grid_w(b, s), s.import_limit_w - base_w - st.loads_w))
         remaining -= avail_w / 1000 * step_h
     if remaining > 1e-6:
         # Pas assez de temps avant l'avance demandée : on prend aussi la marge.
@@ -613,7 +621,7 @@ def _schedule_charge(plan: Plan, steps, ws, we, b: Battery, s: Settings, step_h:
         while remaining > 1e-6 and k2 < we:
             st = steps[k2]
             base_w = st.consumption_kwh / step_h * 1000
-            avail_w = max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
+            avail_w = max(0.0, min(_grid_w(b, s), s.import_limit_w - base_w - st.loads_w))
             remaining -= avail_w / 1000 * step_h
             k2 += 1
         plan.may_not_finish = remaining > 1e-6
@@ -647,7 +655,7 @@ def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floor
                 mode = MODE_GRID_CHARGE
                 if target_e is not None and e < target_e:
                     base_w = st.consumption_kwh / step_h * 1000
-                    avail_w = max(0.0, min(b.max_charge_w, s.import_limit_w - base_w - st.loads_w))
+                    avail_w = max(0.0, min(_grid_w(b, s), s.import_limit_w - base_w - st.loads_w))
                     if plan.charge_power_w is not None:  # C8 : puissance lissée
                         avail_w = min(avail_w, plan.charge_power_w)
                     charge = min(avail_w / 1000 * step_h, (target_e - e) / eta)
@@ -745,6 +753,119 @@ def _forecast_gain(plan: Plan, without: list[StepPlan], price_hc: float, s: Sett
         left = (covered[-1][0] - covered[-1][1]) / 100 * b.capacity_kwh
         gain += left * price_hc / math.sqrt(min(max(s.efficiency, 0.3), 1.0))
     return round(gain, 2)
+
+
+# ---------------------------------------------------------------- charge complète choisie (v1.4.12)
+@dataclass
+class FullCharge:
+    """Charge complète immédiate ou à la date choisie, telle que le plan la prévoit."""
+
+    start: datetime
+    end: datetime
+    grid_kwh: float
+    cost: float | None  # None : prix inconnus (date au-delà des prévisions)
+    peak_kwh: float  # part achetée en heures pleines
+    power_w: float
+
+
+def _full_charge_w(st: Step, step_h: float, power_w: float, import_limit_w: float) -> float:
+    base_w = st.consumption_kwh / step_h * 1000
+    return max(0.0, min(power_w, import_limit_w - base_w - st.loads_w))
+
+
+def full_charge_outlook(
+    steps: list[Step], start: datetime, grid_kwh: float, power_w: float, import_limit_w: float
+) -> FullCharge:
+    """Fin, coût et part en heures pleines d'une charge de `grid_kwh` lancée à `start`.
+
+    Au-delà des prévisions, la durée suit la puissance seule et le coût est inconnu."""
+    step = _step_len(steps)
+    step_h = step.total_seconds() / 3600
+    left, cost, peak, end = max(0.0, grid_kwh), 0.0, 0.0, start
+    known = True
+    for st in steps:
+        if left <= 1e-6:
+            break
+        if st.start + step <= start:
+            continue
+        begin = max(st.start, start)
+        hours = (st.start + step - begin).total_seconds() / 3600
+        w = _full_charge_w(st, step_h, power_w, import_limit_w)
+        taken = min(left, w / 1000 * hours)
+        if taken > 0:
+            end = begin + timedelta(hours=taken / (w / 1000))
+            if st.price is None:
+                known = False
+            else:
+                cost += taken * st.price
+            if not st.off_peak:
+                peak += taken
+        left -= taken
+    if left > 1e-6:
+        known = False
+        horizon = steps[-1].start + step if steps else start
+        end = max(start, horizon, end) + timedelta(hours=left / max(power_w, 1.0) * 1000)
+    return FullCharge(start, end, round(grid_kwh, 2), round(cost, 2) if known else None, round(peak, 2), power_w)
+
+
+def apply_full_charge(
+    plan: Plan, steps: list[Step], battery: Battery, settings: Settings, start: datetime, power_w: float
+) -> FullCharge:
+    """Inscrit dans les pas du plan une charge à 100 % qui part à `start`, à `power_w`.
+
+    Avant elle, rien ne change ; après, les modes prévus restent et le niveau est recalculé.
+    La charge va jusqu'au bout, même en heures pleines : c'est l'utilisateur qui l'a choisie."""
+    b, s = battery, settings
+    cap = b.capacity_kwh
+    eta = math.sqrt(min(max(s.efficiency, 0.3), 1.0))
+    step = _step_len(steps)
+    step_h = step.total_seconds() / 3600
+    e_full = cap * (100.0 - b.soc_min) / 100
+    e_user = cap * (b.soc_max - b.soc_min) / 100  # SOC max de l'utilisateur, rendu après la charge
+    power = min(power_w, b.max_charge_w)
+    e = cap * (b.soc - b.soc_min) / 100
+    grid = 0.0
+    running = done = False
+    for k, (sp, st) in enumerate(zip(plan.steps, steps)):
+        if not running and not done:
+            if start >= st.start + step:
+                e = sp.energy_kwh
+                continue
+            running = True
+        net = st.consumption_kwh - st.solar_kwh
+        charge = delivered = overflow = 0.0
+        share = 1.0
+        if running:
+            if k == 0 or start > st.start:
+                share = min(1.0, (st.start + step - max(start, st.start)).total_seconds() / 3600 / step_h)
+            if share > 1 - 1e-6 or k == 0:
+                # Un départ au milieu d'un pas ne doit pas lancer la charge au début du pas
+                sp.mode, sp.floor_soc = MODE_GRID_CHARGE, None
+            charge = min(_full_charge_w(st, step_h, power, s.import_limit_w) / 1000 * step_h * share, max(0.0, e_full - e) / eta)
+            e += charge * eta
+            grid += charge
+        elif sp.mode == MODE_GRID_CHARGE:
+            target = b.soc_max if plan.target_soc is None else plan.target_soc
+            charge = min(sp.charge_kwh, max(0.0, cap * (target - b.soc_min) / 100 - e) / eta)
+            e += charge * eta
+        if net < 0 and sp.mode != MODE_OFF:
+            stored = min(-net, b.max_charge_w / 1000 * step_h) * eta
+            room = max(0.0, (e_full if running else e_user) - e)
+            overflow = max(0.0, stored - room) / eta
+            e += min(stored, room)
+        elif net > 0 and sp.mode == MODE_SMART:
+            floor = cap * (sp.floor_soc - b.soc_min) / 100 if sp.floor_soc is not None else 0.0
+            delivered = min(net, b.max_discharge_w / 1000 * step_h, max(0.0, e - floor) * eta)
+            e -= delivered / eta
+        if running and e >= e_full - 1e-6:
+            running, done = False, True
+        sp.charge_kwh, sp.discharge_kwh, sp.overflow_kwh = round(charge, 4), round(delivered, 4), round(overflow, 4)
+        sp.energy_kwh = e
+        sp.soc = round(b.soc_min + e / cap * 100, 1) if cap else sp.soc
+    if not done:
+        # La charge commence ou finit au-delà des prévisions : énergie estimée au niveau connu
+        grid += max(0.0, e_full - e) / eta
+    return full_charge_outlook(steps, start, grid, power, s.import_limit_w)
 
 
 # ---------------------------------------------------------------- SOC min / max (E2)

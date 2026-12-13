@@ -45,7 +45,21 @@ full_charge:
             - "next_sun"
             - "tonight"
             - "now"
+            - "scheduled"
             - "skip"
+    at:
+      required: false
+      selector:
+        datetime:
+    power_w:
+      required: false
+      selector:
+        number:
+          min: 300
+          max: 20000
+          step: 50
+          mode: box
+          unit_of_measurement: W
 
 snow_answer:
   fields:

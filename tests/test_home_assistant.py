@@ -158,7 +158,7 @@ async def test_assistant_et_chargement(hass: HomeAssistant) -> None:
     diag = await async_get_config_entry_diagnostics(hass, entry)
     texte = json.dumps(diag)
     assert {"journal", "consumption_profile", "solar", "efficiency", "plan", "sources"} <= set(diag)
-    assert diag["version"] == "1.4.11" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
+    assert diag["version"] == "1.4.12" and diag["options"]["loads"][0]["name"] == "**REDACTED**"
     assert dev not in texte and "batterie_test" not in texte and "puissance_tableau" not in texte
 
     # Une seule installation
@@ -275,7 +275,7 @@ async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
 
 
 async def test_v1411_charge_de_voiture_programmee(hass: HomeAssistant) -> None:
-    """v1.4.11 : une charge programmée du suivi de charge (fictif) entre dans le plan."""
+    """v1.4.12 : une charge programmée du suivi de charge (fictif) entre dans le plan."""
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
@@ -318,4 +318,101 @@ async def test_v1411_charge_de_voiture_programmee(hass: HomeAssistant) -> None:
     charge = [s for s in steps if start <= s.start < start + timedelta(minutes=90)]
     assert len(charge) == 6 and all(s.loads_w == 2000 for s in charge)
     assert orch._loads_w(charge[0].start, now) >= 2000
+    await _decharger(hass, entry)
+
+
+async def test_v1412_charge_complete_choisie(hass: HomeAssistant) -> None:
+    """v1.4.12 : date et puissance choisies, jusqu'au plafond écrit dans Zendure (fictif)."""
+    from datetime import timedelta
+
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    from custom_components.chef_orchestre_energie.planner import Battery, Settings, Step
+
+    dev = _environnement(hass)
+    reg = er.async_get(hass)
+    bat = hass.config_entries.async_entries("zendure_local")[0]
+    for key, haut in (("charge_power_limit", 2400), ("discharge_power_limit", 2400), ("excluded_power", 9000)):
+        ent = reg.async_get_or_create(
+            "number", "zendure_local", f"TESTSN0001_{key}", config_entry=bat, device_id=dev,
+            translation_key=key, suggested_object_id=f"batterie_test_{key}")
+        hass.states.async_set(ent.entity_id, str(haut), {"unit_of_measurement": "W", "min": 0, "max": haut})
+    entry = await _assistant(hass)
+    orch = entry.runtime_data
+    assert entry.title == "SEE" and orch.ceilings_ok
+    ents = _entites(hass, entry)
+    date = next(e for u, e in ents.items() if u.endswith("_full_charge_at"))
+    puissance = next(e for u, e in ents.items() if u.endswith("_full_charge_power"))
+    choix = next(e for u, e in ents.items() if u.endswith("_full_charge"))
+    assert hass.states.get(date).state == "unknown"
+    assert float(hass.states.get(puissance).state) == 2400 and orch.full_charge_power_w is None
+
+    # Sans date, ou avec une date passée : refus, rien ne change
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call("select", "select_option", {"entity_id": choix, "option": "scheduled"}, blocking=True)
+    hier = (dt_util.now() - timedelta(days=1)).isoformat()
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "full_charge", {"when": "scheduled", "at": hier}, blocking=True)
+    assert hass.states.get(choix).state == "auto"
+
+    # L'entité date suffit à programmer
+    at = (dt_util.now() + timedelta(days=2)).replace(microsecond=0)
+    await hass.services.async_call("datetime", "set_value", {"entity_id": date, "datetime": at.isoformat()}, blocking=True)
+    assert hass.states.get(choix).state == "scheduled" and orch.fullcharge.at == at
+    # Le service règle la puissance et lance tout de suite
+    await hass.services.async_call(DOMAIN, "full_charge", {"when": "now", "power_w": 1200}, blocking=True)
+    assert hass.states.get(choix).state == "now" and float(hass.states.get(puissance).state) == 1200
+    assert hass.states.get(date).state == "unknown"
+
+    orch.auto_control = True
+    now = dt_util.now()
+    debut = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    pas = [Step(debut + timedelta(minutes=15 * k), 0.1, 0.0, 0.2, False) for k in range(96)]
+    plan = orch._plan_with_soc_rules(pas, Battery(2.4, 55), Settings(), None)
+    assert orch.fc_action == "now" and plan.full.power_w == 1200
+    orch.plan = plan
+    attrs = orch.full_charge_attributes()
+    assert attrs["full_charge_power"] == 1200 and attrs["full_charge_power_max"] == 2400
+    assert attrs["full_charge_kwh"] > 0 and attrs["full_charge_end"]
+    ecrits = async_mock_service(hass, "number", "set_value")
+    modes = async_mock_service(hass, "select", "select_option")
+    await orch._async_control_battery(now)
+    valeurs = {c.data["entity_id"].removeprefix("number.batterie_test_"): c.data["value"] for c in ecrits}
+    assert valeurs["charge_power_limit"] == 1200
+    assert [c.data["option"] for c in modes if "operating_mode" in str(c.data["entity_id"])] in ([], ["grid_charge"])
+    # Au maximum : pleine puissance, plus aucun plafond choisi
+    await orch.async_set_full_charge_power(2400)
+    assert orch.fullcharge.power_w is None
+    orch.auto_control = False
+    await _decharger(hass, entry)
+
+
+async def test_v1412_nouveau_nom(hass: HomeAssistant) -> None:
+    """v1.4.12 : l'ancien titre devient SEE, un titre personnel reste ; routeur rendu sous l'ancien nom."""
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    from custom_components.chef_orchestre_energie.const import OLD_NAME
+    from custom_components.chef_orchestre_energie.router_logic import RouterDecision
+
+    _environnement(hass)
+    entry = await _assistant(hass)
+    avant = _entites(hass, entry)
+    for titre, attendu in ((OLD_NAME, "SEE"), ("Mon énergie", "Mon énergie")):
+        await _decharger(hass, entry)
+        hass.config_entries.async_update_entry(entry, title=titre)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.title == attendu
+        assert _entites(hass, entry) == avant  # aucune entité renommée
+
+    orch = entry.runtime_data
+    prises = async_mock_service(hass, "f1atb_routeur", "set_external_control")
+    async_mock_service(hass, "f1atb_routeur", "set_mode")
+    orch._old_name_routers = {"routeur"}
+    await orch._async_router_apply("routeur", RouterDecision(True, "test"), dt_util.now())
+    assert [(c.data["controller"], c.data["active"]) for c in prises] == [(OLD_NAME, False), ("SEE", True)]
+    orch._router_sent.clear()
     await _decharger(hass, entry)

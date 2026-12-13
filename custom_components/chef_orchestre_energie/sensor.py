@@ -265,6 +265,7 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "full_charge_units": self.orch.fc_units,
                 "full_charge_late": self.orch.fc_alert,
                 **self.orch.full_charge_now_estimate(),
+                **self.orch.full_charge_attributes(),  # v1.4.12
                 "calibrating": self.orch.calibrating_units,
                 "router_priority": self.orch.cfg.get("router_priority"),
                 "routers": self.orch.router_status,
