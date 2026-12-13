@@ -809,10 +809,17 @@ def full_charge_outlook(
 
 
 def apply_full_charge(
-    plan: Plan, steps: list[Step], battery: Battery, settings: Settings, start: datetime, power_w: float
+    plan: Plan,
+    steps: list[Step],
+    battery: Battery,
+    settings: Settings,
+    start: datetime,
+    power_w: float,
+    running_now: bool = False,
 ) -> FullCharge:
     """Inscrit dans les pas du plan une charge à 100 % qui part à `start`, à `power_w`.
 
+    running_now : la charge est déjà en cours (`start` = maintenant).
     Avant elle, rien ne change ; après, les modes prévus restent et le niveau est recalculé.
     La charge va jusqu'au bout, même en heures pleines : c'est l'utilisateur qui l'a choisie."""
     b, s = battery, settings
@@ -838,7 +845,7 @@ def apply_full_charge(
         if running:
             if k == 0 or start > st.start:
                 share = min(1.0, (st.start + step - max(start, st.start)).total_seconds() / 3600 / step_h)
-            if share > 1 - 1e-6 or k == 0:
+            if share > 1 - 1e-6 or (running_now and k == 0):
                 # Un départ au milieu d'un pas ne doit pas lancer la charge au début du pas
                 sp.mode, sp.floor_soc = MODE_GRID_CHARGE, None
             charge = min(_full_charge_w(st, step_h, power, s.import_limit_w) / 1000 * step_h * share, max(0.0, e_full - e) / eta)

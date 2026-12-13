@@ -101,7 +101,7 @@ def plan_de(steps, bat=BAT, s=S):
 def test_charge_immediate_dans_le_plan():
     steps = pas()
     plan = plan_de(steps)
-    full = pl.apply_full_charge(plan, steps, BAT, S, T0, 1200.0)
+    full = pl.apply_full_charge(plan, steps, BAT, S, T0, 1200.0, running_now=True)
     assert full.grid_kwh == pytest.approx(6.0)  # de 40 à 100 % de 10 kWh
     assert full.end == T0 + 5 * H  # 6 kWh à 1,2 kW
     assert full.cost == pytest.approx(1.2) and full.peak_kwh == pytest.approx(6.0)
@@ -150,3 +150,16 @@ def test_puissance_choisie_pour_cette_nuit():
     assert douce.charge_start < pleine.charge_start  # plus lente, elle part plus tôt
     assert not douce.may_not_finish and trop.may_not_finish
     assert max(sp.charge_kwh for sp in douce.steps) <= 1.5 / 4 + 1e-6
+
+
+def test_date_dans_le_quart_d_heure_en_cours_ne_part_pas_en_avance():
+    """Il est 12:01, départ choisi à 12:07 : le pas en cours garde son mode."""
+    steps = pas()
+    plan = plan_de(steps)
+    pl.apply_full_charge(plan, steps, BAT, S, T0 + timedelta(minutes=7), 2400.0)
+    assert plan.steps[0].mode != pl.MODE_GRID_CHARGE
+    assert plan.steps[1].mode == pl.MODE_GRID_CHARGE
+    # La même charge, déjà partie à 12:07 : le pas en cours la montre
+    plan = plan_de(steps)
+    pl.apply_full_charge(plan, steps, BAT, S, T0 + timedelta(minutes=7), 2400.0, running_now=True)
+    assert plan.steps[0].mode == pl.MODE_GRID_CHARGE

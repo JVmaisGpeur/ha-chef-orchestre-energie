@@ -416,3 +416,87 @@ async def test_v1412_nouveau_nom(hass: HomeAssistant) -> None:
     assert [(c.data["controller"], c.data["active"]) for c in prises] == [(OLD_NAME, False), ("SEE", True)]
     orch._router_sent.clear()
     await _decharger(hass, entry)
+
+
+@pytest.mark.parametrize("cas", ["plus_tard", "quart_d_heure", "pilotage_coupe", "redemarrage"])
+async def test_v1412_cycle_complet_minute_par_minute(hass: HomeAssistant, cas: str) -> None:
+    """Batterie simulée : la charge part à l'heure dite, à la puissance dite, et s'arrête à 100 %."""
+    from datetime import datetime, timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.chef_orchestre_energie.fullcharge import FullChargeTracker
+    from custom_components.chef_orchestre_energie.planner import Battery, Settings, Step
+
+    dev = _environnement(hass)
+    reg = er.async_get(hass)
+    bat = hass.config_entries.async_entries("zendure_local")[0]
+    for key in ("charge_power_limit", "discharge_power_limit", "excluded_power"):
+        ent = reg.async_get_or_create(
+            "number", "zendure_local", f"TESTSN0001_{key}", config_entry=bat, device_id=dev,
+            translation_key=key, suggested_object_id=f"batterie_test_{key}")
+        hass.states.async_set(ent.entity_id, "2400", {"min": 0, "max": 2400})
+    entry = await _assistant(hass)
+    orch = entry.runtime_data
+
+    async def regler(call):
+        for eid in [call.data["entity_id"]] if isinstance(call.data["entity_id"], str) else call.data["entity_id"]:
+            st = hass.states.get(eid)
+            hass.states.async_set(eid, str(call.data.get("value", call.data.get("option"))), dict(st.attributes))
+
+    hass.services.async_register("number", "set_value", regler)
+    hass.services.async_register("select", "select_option", regler)
+    mode, niveau = "select.batterie_test_operating_mode", "sensor.batterie_test_electric_level"
+    plafond = "number.batterie_test_charge_power_limit"
+    hass.states.async_set(mode, "smart", {"options": ["smart", "smart_charge", "grid_charge", "off"]})
+
+    debut = datetime(2026, 11, 16, 12, 1, tzinfo=dt_util.get_default_time_zone())  # heures pleines
+    depart = debut + {"quart_d_heure": timedelta(minutes=6)}.get(cas, timedelta(hours=2, minutes=6))
+    horloge = [debut]
+    soc = [55.0]
+
+    async def calcul():
+        now = horloge[0]
+        t0 = now.replace(minute=now.minute // 15 * 15)
+        pas = []
+        for k in range(120):
+            t = t0 + timedelta(minutes=15 * k)
+            hc = t.hour >= 22 or t.hour < 6
+            pas.append(Step(t, 0.05, 0.0, 0.15 if hc else 0.2, hc))
+        return orch._plan_with_soc_rules(pas, Battery(2.4, soc[0], 10, 100), Settings(import_limit_w=6000), None)
+
+    releve = []
+    with patch.object(dt_util, "now", side_effect=lambda *a: horloge[0]), patch.object(
+        orch, "_async_compute", side_effect=calcul
+    ):
+        orch.sources_ok, orch.auto_control = True, True
+        assert orch.battery_piloted and orch.units, (orch.units, orch.unit_level)
+        await orch.async_set_full_charge("scheduled", depart, 1200)
+        orch.auto_control = cas != "pilotage_coupe"
+        for minute in range(60 * 8):
+            horloge[0] = debut + timedelta(minutes=minute)
+            if hass.states.get(mode).state == "grid_charge" and soc[0] < 100:
+                soc[0] = min(100.0, soc[0] + float(hass.states.get(plafond).state) / 1000 / 60 / 2.4 * 100 * 0.92)
+            hass.states.async_set(niveau, str(round(soc[0])), {"unit_of_measurement": "%"})
+            if cas == "redemarrage" and horloge[0] == depart + timedelta(minutes=20):
+                orch.fullcharge = FullChargeTracker(orch.fullcharge.dump())
+                orch.fc_action = None
+                await orch.async_update_plan()
+            if minute % 15 == 14:
+                await orch.async_update_plan()
+            await orch._control_tick()
+            releve.append((horloge[0], hass.states.get(mode).state, float(hass.states.get(plafond).state)))
+    charge = [r for r in releve if r[1] == "grid_charge"]
+    assert orch.fullcharge.request == "auto" and orch.fullcharge.at is None
+    if cas == "pilotage_coupe":
+        assert not charge and soc[0] == 55
+    else:
+        assert depart <= charge[0][0] <= depart + timedelta(minutes=1), charge[0]
+        assert {r[2] for r in charge} == {1200.0}
+        assert soc[0] >= 99.4
+        duree = charge[-1][0] - charge[0][0]
+        assert timedelta(minutes=50) < duree < timedelta(minutes=70), duree
+        assert len(charge) == duree.total_seconds() / 60 + 1  # une seule charge, sans coupure
+        assert releve[-1][1] != "grid_charge" and releve[-1][2] == 2400
+    orch.auto_control = False
+    await _decharger(hass, entry)

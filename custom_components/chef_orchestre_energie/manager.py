@@ -277,6 +277,7 @@ class Orchestrator(PrecisionMixin):
         self._unsubs: list[Callable[[], None]] = []
         self._pending: Callable[[], None] | None = None
         self._lock_busy = False
+        self._replan = False
         # v1.3.0 : choix de ce qui est piloté (N6)
         self.battery_control = True
         self.router_control: dict[str, bool] = {}
@@ -993,8 +994,10 @@ class Orchestrator(PrecisionMixin):
 
     async def async_update_plan(self) -> None:
         if self._lock_busy:
+            self._replan = True  # v1.4.12 : une demande faite pendant le calcul n'attend plus 15 min
             return
         self._lock_busy = True
+        self._replan = False
         try:
             self.plan = await self._async_compute()
         except Exception:  # noqa: BLE001 - le pilotage ne doit jamais planter HA
@@ -1004,6 +1007,9 @@ class Orchestrator(PrecisionMixin):
         finally:
             self._lock_busy = False
         self._notify_listeners()
+        if self._replan:
+            await self.async_update_plan()
+            return
         await self._async_after_plan()
         await self._async_control()
 
@@ -1277,7 +1283,8 @@ class Orchestrator(PrecisionMixin):
         self.fc_power_w = self.full_charge_power_w
         start = now if self.fc_action == ACTION_NOW else max(now, self.fullcharge.at or now)
         plan.full = apply_full_charge(
-            plan, steps, battery, settings, start, self.fc_power_w or battery.max_charge_w
+            plan, steps, battery, settings, start, self.fc_power_w or battery.max_charge_w,
+            running_now=self.fc_action == ACTION_NOW,
         )
 
     @property
