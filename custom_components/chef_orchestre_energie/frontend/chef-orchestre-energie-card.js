@@ -13,7 +13,7 @@
  *   gauge_warn: 80         # % de la puissance souscrite : jauge orange
  *   gauge_crit: 95         # jauge rouge
  */
-const ENERGY_CARD_VERSION = "1.4.12";
+const ENERGY_CARD_VERSION = "1.4.13";
 const CHEF = "chef_orchestre_energie";
 const TARIFF = "tarifs_electricite";
 const ZENDURE = "zendure_local";
@@ -119,7 +119,8 @@ const ENERGY_I18N = {
       full: "D'après le support Zendure, les batteries peuvent lancer une calibration automatique après environ 30 jours sans charge à 100 %. Une charge complète une à deux fois par mois suffit en général à l'éviter : SEE la programme un jour de soleil ou une nuit d'heures creuses bon marché. Aucune décharge complète n'est provoquée, elle userait la batterie. Touchez « Charge complète » pour la lancer tout de suite, la reporter à la date de votre choix ou changer sa puissance. Une calibration lancée par la batterie elle-même ne peut être ni lancée ni reportée par SEE.",
     },
     full: {
-      days: (n) => `Charge complète il y a ${n} j`,
+      days: (n, d) => `Charge complète le ${d} (${n < 1 ? "moins de 24 h" : `il y a ${n} j`})`,
+      notSeen: (n) => (n < 1 ? "Charge complète : pas encore vue" : `Pas de charge complète vue depuis ${n} j`),
       unknown: "Charge complète : pas encore vue",
       calibrating: "Calibration en cours",
       title: "Charge complète",
@@ -281,7 +282,8 @@ const ENERGY_I18N = {
       full: "According to Zendure support, the batteries may start an automatic calibration after about 30 days without a 100 % charge. A full charge once or twice a month usually avoids it: SEE schedules it on a sunny day or a cheap off-peak night. No full discharge is forced, as it would wear the battery. Tap “Full charge” to start it now, postpone it to the date of your choice or change its power. A calibration started by the battery itself can be neither started nor postponed by SEE.",
     },
     full: {
-      days: (n) => `Full charge ${n} d ago`,
+      days: (n, d) => `Full charge on ${d} (${n < 1 ? "less than 24 h ago" : `${n} d ago`})`,
+      notSeen: (n) => (n < 1 ? "Full charge: not seen yet" : `No full charge seen for ${n} d`),
       unknown: "Full charge: not seen yet",
       calibrating: "Calibrating",
       title: "Full charge",
@@ -656,6 +658,23 @@ class ChefOrchestreEnergieCard extends HTMLElement {
     if (Math.abs(n) < 5) return t.resting;
     return `${n > 0 ? t.charging : t.discharging} ${this._w(Math.abs(n))}`;
   }
+  /* Dernière charge complète d'une batterie : date, et accès au choix (une ou plusieurs batteries, v1.4.13) */
+  _fullLine(ents, id, watched) {
+    const fullId = this._chefForDevice(ents.all, "full_charge_days", id);
+    watched.push(fullId);
+    const full = this._state(fullId);
+    if (!full) return "";
+    const ft = this._t.full;
+    const a = full.attributes;
+    const days = this._ok(full) ? Math.floor(eNum(full.state)) : null;
+    const thr = eNum(a.threshold_days) ?? 20;
+    const last = a.last_full_charge ? new Date(a.last_full_charge) : null;
+    const date = last && !isNaN(last) ? last.toLocaleDateString(this._locale, { day: "2-digit", month: "2-digit" }) : null;
+    // « estimated » : jour de l'installation, pas une charge réellement vue
+    const label = a.calibrating ? ft.calibrating : days === null ? ft.unknown : a.estimated || !date ? ft.notSeen(days) : ft.days(days, date);
+    const late = a.calibrating || (days !== null && days >= thr);
+    return `<div class="ufull"><button class="fulllink ${late ? "late" : ""}" data-act="fullmenu">${eEsc(label)}<ha-icon icon="mdi:chevron-down"></ha-icon></button>${this._info("full_" + id)}</div>${this._bubble("full_" + id, this._t.info.full, "span2")}`;
+  }
   _batteries(ctx) {
     const t = this._t.bat;
     const { on, batteryOk, watched, ents, pa } = ctx;
@@ -686,24 +705,12 @@ class ChefOrchestreEnergieCard extends HTMLElement {
       const lo = this._state(u.min_soc);
       const hi = this._state(u.soc_set);
       const pct = (st) => (this._ok(st) ? `${this._n(st.state, 0)} %` : "—");
-      const fullId = this._chefForDevice(ents.all, "full_charge_days", id);
-      watched.push(fullId);
-      const full = this._state(fullId);
-      let fullLine = "";
-      if (full) {
-        const ft = this._t.full;
-        const days = this._ok(full) ? Math.floor(eNum(full.state)) : null;
-        const thr = eNum(full.attributes.threshold_days) ?? 20;
-        const label = full.attributes.calibrating ? ft.calibrating : days === null ? ft.unknown : ft.days(days);
-        const late = full.attributes.calibrating || (days !== null && days >= thr);
-        fullLine = `<span class="ufull"><button class="fulllink ${late ? "late" : ""}" data-act="fullmenu">${eEsc(label)}<ha-icon icon="mdi:chevron-down"></ha-icon></button>${this._info("full_" + id)}</span>${this._bubble("full_" + id, this._t.info.full, "span2")}`;
-      }
       return `<div class="unit">
         <span class="uname">${eEsc(this._deviceName(id))}</span>
         <span class="usoc">${this._ok(s) ? this._n(s.state, 0) + " %" : eEsc(this._t.unavailable)}</span>
         <span class="upow">${eEsc(this._ok(p) ? this._flow(p.state) : this._t.unavailable)}</span>
         <span class="ulim">${eEsc(t.min)} ${pct(lo)} · ${eEsc(t.max)} ${pct(hi)}</span>
-        ${fullLine}
+        ${this._fullLine(ents, id, watched)}
       </div>`;
     });
     const body = `<div class="bat">
@@ -715,7 +722,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
         </div>
       </div>
       ${this._costLines(ents, watched)}
-      ${rows.length ? `<div class="units">${rows.join("")}</div>` : ""}`;
+      ${rows.length ? `<div class="units">${rows.join("")}</div>` : this._fullLine(ents, main, watched)}`;
     return this._section("mdi:home-battery", t.title, body, this._action("zendure", "mdi:open-in-new", t.open), toggle);
   }
 

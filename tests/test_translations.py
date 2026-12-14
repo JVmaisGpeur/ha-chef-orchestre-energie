@@ -183,3 +183,10 @@ def test_pas_de_lambda_comme_rappel_d_etat():
     """Un rappel d'état sans @callback tourne hors de la boucle de Home Assistant (v1.2.0, ligne 222)."""
     code = (BASE / "manager.py").read_text(encoding="utf-8")
     assert not re.search(r"async_track_state_change_event\([^)]*lambda", code, re.S)
+
+
+def test_charge_complete_affichee_avec_une_seule_batterie():
+    """Sans groupe, la ligne « Charge complète » est montrée pour la batterie elle-même (v1.4.13)."""
+    code = (BASE / "frontend" / "chef-orchestre-energie-card.js").read_text(encoding="utf-8")
+    assert ': this._fullLine(ents, main, watched)}`' in code
+    assert "${this._fullLine(ents, id, watched)}" in code

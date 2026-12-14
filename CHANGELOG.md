@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.13 – 14/12/2026
+
+- **Dernière charge complète avec une seule batterie** : la carte SEE — Énergie montre maintenant la ligne « Charge complète » et son menu (lancer, reporter, puissance) même sans groupe de batteries. Avant, elle n'existait que sur les lignes détaillées des groupes.
+- **Date affichée** : « Charge complète le 02/11 (il y a 12 j) », avec une ou plusieurs batteries. Tant qu'aucune charge à 100 % n'a été vue, la carte le dit au lieu de compter depuis l'installation comme si elle avait eu lieu.
+
 ## 1.4.12 – 13/12/2026
 
 Le Chef d'orchestre énergie devient **SEE – Superviseur d'énergie électrique**, et la charge complète se choisit.
