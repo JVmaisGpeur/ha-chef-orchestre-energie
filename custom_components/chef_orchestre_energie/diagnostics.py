@@ -31,6 +31,16 @@ SAFE_CHOICES = {
     "day_start",
     "usage",
     "kind",
+    # v1.5.0 : messages
+    "category",
+    "morning_when",
+    "morning_time",
+    "morning_days",
+    "channel_morning",
+    "channel_monthly",
+    "channel_drift",
+    "channel_plan",
+    "channel_alerts",
 }
 
 

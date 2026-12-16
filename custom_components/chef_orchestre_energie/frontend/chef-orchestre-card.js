@@ -9,15 +9,16 @@
  *   show_settings: true    # réglages rapides
  *   show_days: true        # plan du jour et plan du lendemain (v1.4.0)
  */
-const CARD_VERSION = "1.4.14";
+const CARD_VERSION = "1.5.0";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "ev", "gain", "savings", "days", "chart", "modes", "settings"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "ev", "gain", "savings", "days", "chart", "modes", "settings", "advice", "report", "drift"];
 
 const I18N = {
   fr: {
     title: "SEE",
     auto: "Pilotage automatique",
+    advice: "Conseil du jour", report: "Bilan du mois", reportNone: "Pas encore de bilan : il arrive le 1er du mois.", drift: "Appareils qui dérivent",
     toCharge: "À charger", target: "SOC cible", start: "Début", gain: "Gain prévu", savings: "Économies du mois",
     next48: "48 prochaines heures", soc: "SOC simulé", price: "Prix", offPeak: "Heures creuses", gridCharge: "Charge réseau",
     modes: "Modes prévus", settings: "Réglages rapides", profile: "Prudence", threshold: "Seuil de rentabilité",
@@ -91,11 +92,15 @@ const I18N = {
       chart: "Niveau prévu des batteries, prix de l'électricité et heures creuses sur les 48 prochaines heures. Survolez pour le détail d'un quart d'heure.",
       modes: "Le mode que SEE donnera aux batteries à chaque moment : arrêt, charge réseau, couplage intelligent (la batterie alimente la maison) ou réserve (elle stocke seulement le solaire).",
       settings: "Prudence : marge ajoutée au besoin de demain. Seuil : gain minimal par kWh pour charger la nuit. Début de journée : où commencent les cases du plan.",
+      advice: "Calculé par SEE à partir des prévisions de soleil, de prix et du plan ; rédigé par l'assistant IA choisi, ou par un texte fixe sans IA. L'IA ne reçoit que des chiffres anonymes.",
+      report: "Ce que l'électricité a coûté, d'où elle est venue, ce que la batterie a fait économiser, comparé au même mois de l'an dernier, et le comparatif d'offres de Tarifs.",
+      drift: "Un appareil consomme nettement plus que d'habitude à la même saison (au moins 20 % et 5 kWh sur 30 jours). Les causes proposées sont des pistes, pas un diagnostic.",
     },
   },
   en: {
     title: "SEE",
     auto: "Automatic control",
+    advice: "Advice of the day", report: "Monthly report", reportNone: "No report yet: it comes on the 1st of the month.", drift: "Drifting devices",
     toCharge: "To charge", target: "Target SOC", start: "Start", gain: "Forecast gain", savings: "Savings this month",
     next48: "Next 48 hours", soc: "Simulated SOC", price: "Price", offPeak: "Off-peak hours", gridCharge: "Grid charge",
     modes: "Planned modes", settings: "Quick settings", profile: "Caution", threshold: "Profitability threshold",
@@ -169,6 +174,9 @@ const I18N = {
       chart: "Forecast battery level, electricity price and off-peak hours over the next 48 hours. Hover for a quarter-hour's details.",
       modes: "The mode SEE gives the batteries at each moment: off, grid charge, smart matching (the battery powers the house) or reserve (it only stores solar).",
       settings: "Caution: margin added to tomorrow's need. Threshold: minimum gain per kWh to charge at night. Day start: where the plan's days begin.",
+      advice: "Computed by SEE from the sun and price forecasts and the plan; written by the chosen AI assistant, or as a fixed text without AI. The AI only receives anonymous figures.",
+      report: "What electricity cost, where it came from, what the battery saved, compared with the same month last year, and the Tarifs offer comparison.",
+      drift: "A device uses clearly more than usual for the season (at least 20 % and 5 kWh over 30 days). The causes given are leads, not a diagnosis.",
     },
   },
 };
@@ -185,6 +193,7 @@ const PLAN_ICONS = {
 const KEYS = [
   "night_plan", "energy_to_charge", "target_soc", "charge_start", "forecast_gain", "monthly_savings",
   "auto_control", "profile", "gain_threshold", "power_alert", "recalculate", "day_start", "day_start_time", "measured_efficiency",
+  "daily_advice", "monthly_report",
 ];
 const num = (v) => {
   const n = parseFloat(v);
@@ -366,6 +375,7 @@ class ChefOrchestreCard extends HTMLElement {
           </button>
         </div>
 
+        ${this._messages(ib, hp)}
         <div class="plan" data-more="night_plan">
           <div class="badge"><ha-icon icon="${PLAN_ICONS[state] || "mdi:battery-clock"}"></ha-icon></div>
           <div>
@@ -789,8 +799,41 @@ class ChefOrchestreCard extends HTMLElement {
   }
 
   /* ----------------------------------- interactions ----------------------------------- */
+  /* v1.5.0 : conseil du jour et bilan du mois */
+  _messages(ib, hp) {
+    const t = this._t;
+    const adv = this._st("daily_advice");
+    const rep = this._st("monthly_report");
+    if (!adv && !rep) return "";
+    const today = new Date();
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const aa = adv?.attributes || {};
+    let out = "";
+    if (aa.text && aa.date === iso) {
+      out += `<div class="note ok advice"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon><span><b>${esc(t.advice)}</b> · ${esc(aa.text)}${ib("advice")}</span></div>${hp("advice")}`;
+    }
+    if (rep) {
+      const ra = rep.attributes || {};
+      const open = !!this._reportOpen;
+      out += `<button class="rlink" id="report" aria-expanded="${open}"><ha-icon icon="mdi:file-chart-outline"></ha-icon><span>${esc(t.report)}</span><ha-icon icon="${open ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon></button>`;
+      if (open) {
+        const drift = Array.isArray(ra.drift) ? ra.drift : [];
+        out += `<div class="note report"><span>${esc(ra.text || t.reportNone)}${ib("report")}</span></div>${hp("report")}`;
+        if (drift.length) {
+          out += `<div class="note"><span><b>${esc(t.drift)}</b>${ib("drift")}<br>${drift.map((d) => esc(d.text)).join("<br>")}</span></div>${hp("drift")}`;
+        }
+      }
+    }
+    return out;
+  }
+
   _wire(steps) {
     const root = this.shadowRoot;
+    root.getElementById("report")?.addEventListener("click", () => {
+      this._reportOpen = !this._reportOpen;
+      this._sig = null;
+      this._render();
+    });
     root.querySelectorAll("[data-more]").forEach((el) => el.addEventListener("click", () => this._more(el.dataset.more)));
     root.getElementById("auto")?.addEventListener("click", () =>
       this._call("switch", this._st("auto_control")?.state === "on" ? "turn_off" : "turn_on", { entity_id: this._ents.auto_control }));
@@ -993,6 +1036,8 @@ const STYLE = `
   .ib:hover { opacity: 1; }
   .help { display: none; font-size: .8em; line-height: 1.4; color: var(--c-muted); padding: 2px 4px; }
   .help.show { display: block; }
+  .rlink { display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--primary-color); font: inherit; font-size: .88em; cursor: pointer; padding: 2px 4px; }
+  .note.report span, .note.advice span { line-height: 1.4; }
   .note { display: flex; gap: 8px; align-items: center; font-size: .88em; padding: 7px 10px; border-radius: 10px; background: var(--c-panel); }
   .note.ok { background: color-mix(in srgb, var(--c-teal) 14%, transparent); }
   .note ha-icon { flex: none; color: var(--c-muted); }

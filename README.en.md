@@ -213,6 +213,21 @@ The main "Automatic control" switch stops everything. Below it, "Battery control
 
 Choose a `notify.*` service and the level: evening plan and alerts, alerts only, or none. Messages follow the Home Assistant language.
 
+## Messages and AI assistant (1.5.0)
+
+Configure → **Messages**. Everything stays off until you turn it on.
+
+- **Morning advice**: at the chosen time (07:30 suggested) or at sunrise, on the chosen days. Expected sun, suggested slot for delay-start appliances (at least one hour with 600 W of average solar surplus), Tempo red day, tonight's charge, car charging. Option "only on days with something to do": no message on a day without sun and nothing to shift. The last advice is in the "Advice of the day" sensor and at the top of the card.
+- **Monthly report**: on the 1st at 8:05 am, for the past month: energy bought and its cost (Tarifs hourly prices), share of sun, battery savings, comparison with the same month last year, and the possible saving with another offer if Tarifs computed it. Kept in the "Monthly report" sensor (full text as an attribute) and behind the "Monthly report" link of the card.
+- **Drifting device**: every day at 8:05 am, each large appliance with an energy meter and each device of the Home Assistant Energy dashboard is compared: last 30 days against the same period last year (otherwise the average of the previous 3 months). Alert above +20 % and +5 kWh, at most once per device and per month. For heating and heat pumps, the gap is adjusted to degree-days if an outdoor temperature sensor is set (Configure → Sources). The causes given are leads, not a diagnosis.
+- **Written by AI** (optional): choose a Home Assistant AI task entity (`ai_task`, Home Assistant 2025.8 or newer; Google, OpenAI, Anthropic, Ollama…). The AI decides nothing and controls nothing: it puts SEE's figures into sentences. SEE checks its answer: a figure missing from the data, an error or more than 30 seconds, and the fixed text is sent instead, with a log message. Without AI, the same messages are sent with a fixed text.
+- **Anonymised data**: even with a model installed at home, only rounded figures (0.1 kWh, €0.10) go to the AI. Devices are replaced by a marker (`[APPAREIL_1]`) and a generic category ("air conditioning", "fridge"… chosen on each large appliance, guessed from the name for the Energy dashboard). Never sent: device and room names, people, home name, position, supplier and offer name (replaced by "Tempo offer", "peak / off-peak offer"…), e-mail addresses, phone or meter numbers. Before each sending, SEE looks for these names in the data: if one is found, nothing is sent and the fixed text is used. Real names are put back in the message once it is back home. The debug log shows exactly what was sent.
+- **SMS or notification**: choose an SMS channel (notify entity, or a legacy service such as `notify.free_mobile`) and the next screen sets the channel of each message type: advice, report, drift, night plan, alerts. Notification, SMS or both; a text message is 300 characters at most (the report is summarised with "Details in the app"). Without an SMS channel, this choice does not appear.
+- **Try it now**: action `chef_orchestre_energie.send_message` (`message: morning`, `monthly` or `drift`).
+- **Questions to the assistant**: SEE declares the "Énergie – SEE" API; add it to your conversation agent (Settings → Voice assistants → agent → control Home Assistant). Read-only tools: `plan_de_la_nuit`, `cout` (period, optional device), `production`, `conseil_du_jour`, `comparatif_offres`. They control nothing; their answers are anonymised the same way (a device named in the question is answered with its category).
+
+Not done yet: snow analysis of the camera image by a vision AI.
+
 ## Known limitations
 
 - An unconfirmed special day (`jour_special_confirme: false`) is computed with the normal-day price, then recomputed once confirmed (the plan runs every 15 minutes).

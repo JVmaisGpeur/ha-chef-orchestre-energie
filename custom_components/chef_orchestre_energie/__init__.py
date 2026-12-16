@@ -27,6 +27,8 @@ from .const import (
     SERVICE_PLAN_USAGE,
     SERVICE_RECALCULATE,
     SERVICE_SNOW_ANSWER,
+    SERVICE_SEND_MESSAGE,
+    MESSAGE_TYPES,
 )
 from .manager import Orchestrator
 
@@ -51,6 +53,10 @@ SCHEMA_FULL_CHARGE = vol.Schema(
     }
 )
 
+# v1.5.0
+SCHEMA_SEND_MESSAGE = vol.Schema(
+    {vol.Optional("config_entry_id"): cv.string, vol.Required("message"): vol.In(MESSAGE_TYPES)}
+)
 # v1.4.2
 SCHEMA_SNOW_ANSWER = vol.Schema(
     {vol.Optional("config_entry_id"): cv.string, vol.Required("answer"): vol.In(["yes", "no"])}
@@ -144,6 +150,19 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_SNOW_ANSWER, _snow_answer, SCHEMA_SNOW_ANSWER)
     hass.services.async_register(DOMAIN, SERVICE_CAMERA_ZONES, _camera_zones, SCHEMA_CAMERA_ZONES)
     hass.services.async_register(DOMAIN, SERVICE_DISMISS_SOLAR_NOTICE, _dismiss, SCHEMA_RECALCULATE)
+
+    # v1.5.0 : conseil du matin, bilan du mois ou recherche des dérives, tout de suite
+    async def _send_message(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            kind = call.data["message"]
+            if kind == "morning":
+                await orch.messenger.async_morning(force=True)
+            elif kind == "monthly":
+                await orch.messenger.async_monthly(force=True)
+            else:
+                await orch.messenger.async_check_drift(force=True)
+
+    hass.services.async_register(DOMAIN, SERVICE_SEND_MESSAGE, _send_message, SCHEMA_SEND_MESSAGE)
 
     async def _plan_usage(call: ServiceCall) -> None:
         for orch in _targets(hass, call):

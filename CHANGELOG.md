@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0 – à publier
+
+SEE parle : conseil du matin, bilan du mois, appareil qui dérive, questions à l'assistant (spécification 1.7.0). Comprend les corrections de la 1.4.14.
+
+- **Configurer → Messages** : conseil du matin (heure choisie ou lever du soleil, jours choisis, seulement les jours où il y a quelque chose à faire), bilan du mois le 1er, alertes « appareil qui dérive » (+20 % et +5 kWh sur 30 jours, une fois par appareil et par mois). Tout est désactivé par défaut.
+- **Rédaction par l'IA de Home Assistant** (entité `ai_task`, facultative) : l'IA met en phrases les chiffres de SEE, ne décide et ne commande rien. Réponse relue : un chiffre inventé, une erreur ou plus de 30 s, et le texte fixe part, avec un message dans le journal.
+- **Données anonymisées** avant tout envoi à l'IA : repères `[APPAREIL_n]` et catégories génériques (nouveau champ « Catégorie envoyée à l'IA » sur chaque gros consommateur), aucun nom d'appareil, de pièce, de personne, de lieu ou de fournisseur, aucune coordonnée, chiffres arrondis ; contrôle des noms connus avant l'envoi. Les vrais noms sont remis à la maison.
+- **SMS ou notification** pour chaque type de message, y compris le plan de la nuit et les alertes des versions précédentes ; SMS de 300 caractères au plus.
+- **Capteurs « Conseil du jour » et « Bilan du mois »**, ligne et lien sur la carte avec leur « i ».
+- **API « Énergie – SEE »** pour les agents de conversation : `plan_de_la_nuit`, `cout`, `production`, `conseil_du_jour`, `comparatif_offres`, en lecture seule.
+- **Action `send_message`** pour envoyer un message tout de suite.
+- Pas encore fait : l'analyse de la neige par une IA de vision.
+
 ## 1.4.14 – 16/12/2026
 
 - **Neige : votre réponse décide toujours en premier.** Les boutons « Neige sur les panneaux » et « Panneaux dégagés » de la carte l'emportent maintenant quel que soit l'ordre des signes choisi dans Configurer → Sources. Avant, une météo placée devant la réponse décidait seule et les boutons semblaient sans effet.

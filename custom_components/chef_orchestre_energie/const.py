@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.4.14"
+VERSION = "1.5.0"
 PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -154,6 +154,17 @@ SNOW_RISKS = ["auto", "off"]
 SNOW_SOURCES = ["answer", "camera", "production", "ground", "weather"]
 SNOW_ACTIONS = {"yes": "CHEF_ORCHESTRE_SNOW_YES", "no": "CHEF_ORCHESTRE_SNOW_NO"}
 
+# v1.5.0 (spécification 1.7.0) : messages rédigés, bilan, dérive, SMS
+CONF_AI_TASK = "ai_task_entity"
+CONF_MORNING = "morning_advice"
+CONF_MORNING_WHEN = "morning_when"
+CONF_MORNING_TIME = "morning_time"
+CONF_MORNING_DAYS = "morning_days"
+CONF_MORNING_USEFUL = "morning_only_useful"
+CONF_MONTHLY = "monthly_report"
+CONF_DRIFT = "drift_alerts"
+CONF_SMS_ENTITY = "sms_entity"
+
 # Gros consommateurs
 LOAD_NAME = "name"
 LOAD_KIND = "kind"
@@ -166,6 +177,7 @@ LOAD_WINDOW = "usual_window"
 LOAD_BATTERY = "battery_powered"  # N1 : les batteries peuvent-elles l'alimenter ?
 LOAD_ROUTER = "router_device_id"  # ligne venant d'un routeur F1ATB
 LOAD_KINDS = ["water_heater", "heat_pump", "ev", "other"]
+LOAD_CATEGORY = "category"  # v1.5.0 : catégorie envoyée à l'IA à la place du nom
 
 DEFAULTS = {
     CONF_DAILY_KWH: 10.0,
@@ -178,6 +190,13 @@ DEFAULTS = {
     CONF_MARGIN: 10,
     CONF_NOTIFY_SERVICE: "",
     CONF_NOTIFY_LEVEL: "alerts",
+    CONF_MORNING: False,
+    CONF_MORNING_WHEN: "time",
+    CONF_MORNING_TIME: "07:30:00",
+    CONF_MORNING_DAYS: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    CONF_MORNING_USEFUL: True,
+    CONF_MONTHLY: False,
+    CONF_DRIFT: False,
     CONF_HISTORY_WEEKS: 4,
     CONF_SOLAR_CORRECTION: True,
     CONF_TEMPO_ASSUMPTION: "blanc",
@@ -225,5 +244,7 @@ SERVICE_SNOW_ANSWER = "snow_answer"
 SERVICE_CAMERA_ZONES = "set_camera_zones"
 SERVICE_DISMISS_SOLAR_NOTICE = "dismiss_solar_notice"
 SERVICE_PLAN_USAGE = "plan_usage"  # v1.4.5
+SERVICE_SEND_MESSAGE = "send_message"  # v1.5.0 : envoyer un message tout de suite, pour l'essayer
+MESSAGE_TYPES = ["morning", "monthly", "drift"]
 
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"

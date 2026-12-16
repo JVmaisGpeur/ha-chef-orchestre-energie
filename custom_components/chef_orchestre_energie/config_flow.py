@@ -11,8 +11,19 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import device_registry as dr, selector
 
+from . import messages as M
 from . import sources as src
 from .const import (
+    CONF_AI_TASK,
+    CONF_DRIFT,
+    CONF_MONTHLY,
+    CONF_MORNING,
+    CONF_MORNING_DAYS,
+    CONF_MORNING_TIME,
+    CONF_MORNING_USEFUL,
+    CONF_MORNING_WHEN,
+    CONF_SMS_ENTITY,
+    LOAD_CATEGORY,
     NAME,
     CHARGE_TIMINGS,
     CONF_CHARGE_TIMING,
@@ -323,6 +334,10 @@ def _load_schema(cur: dict, with_more: bool = False) -> vol.Schema:
             selector.EntitySelectorConfig(domain=["switch", "binary_sensor", "input_boolean"])
         ),
         vol.Required(LOAD_BATTERY, default=bool(cur.get(LOAD_BATTERY, True))): selector.BooleanSelector(),
+        # v1.5.0 (I5) : nom générique envoyé à l'IA à la place du nom de la ligne
+        vol.Optional(
+            LOAD_CATEGORY, default=cur.get(LOAD_CATEGORY) or M.guess_category(cur.get(LOAD_NAME), cur.get(LOAD_KIND))
+        ): _choice(M.CATEGORIES, "load_category"),
     }
     if with_more:
         fields[vol.Required("add_another", default=False)] = selector.BooleanSelector()
@@ -339,6 +354,8 @@ def _load_from_input(user_input: dict, previous: dict | None = None) -> dict:
             LOAD_POWER_SENSOR: user_input.get(LOAD_POWER_SENSOR) or None,
             LOAD_STATE_ENTITY: user_input.get(LOAD_STATE_ENTITY) or None,
             LOAD_BATTERY: bool(user_input.get(LOAD_BATTERY, True)),
+            LOAD_CATEGORY: user_input.get(LOAD_CATEGORY)
+            or M.guess_category(user_input[LOAD_NAME], user_input.get(LOAD_KIND)),
         }
     )
     load.setdefault(LOAD_THRESHOLD, 100)
@@ -632,6 +649,7 @@ class ChefOptionsFlow(OptionsFlow):
 
     def __init__(self) -> None:
         self._load_index: int | None = None
+        self._messages: dict[str, Any] = {}
 
     @property
     def _cur(self) -> dict[str, Any]:
@@ -643,7 +661,9 @@ class ChefOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=["economy", "power", "loads", "routers", "sources", "consumption", "notifications", "advanced"],
+            menu_options=[
+                "economy", "power", "loads", "routers", "sources", "consumption", "notifications", "messages", "advanced",
+            ],
         )
 
     async def async_step_economy(self, user_input=None) -> ConfigFlowResult:
@@ -718,6 +738,66 @@ class ChefOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="notifications", data_schema=schema)
+
+    # v1.5.0 (spécification 1.7.0) : messages rédigés, bilan, dérive, SMS
+    def _sms_targets(self) -> list[str]:
+        """Entités de notification, puis anciens services (SMS d'un opérateur…)."""
+        ents = sorted(self.hass.states.async_entity_ids("notify"))
+        legacy = sorted(
+            f"notify.{s}" for s in self.hass.services.async_services().get("notify", {})
+            if s not in ("send_message", "persistent_notification") and not s.startswith("mobile_app")
+        )
+        return ents + [s for s in legacy if s not in ents]
+
+    async def async_step_messages(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._messages = {
+                CONF_AI_TASK: user_input.get(CONF_AI_TASK) or None,
+                CONF_SMS_ENTITY: user_input.get(CONF_SMS_ENTITY) or None,
+                **{k: user_input[k] for k in (CONF_MORNING, CONF_MORNING_WHEN, CONF_MORNING_TIME, CONF_MORNING_DAYS,
+                                              CONF_MORNING_USEFUL, CONF_MONTHLY, CONF_DRIFT)},
+            }
+            if self._messages[CONF_SMS_ENTITY]:
+                return await self.async_step_message_channels()
+            # Sans SMS, tout part par notification
+            return self._save({**self._messages, **{f"channel_{k}": "notification" for k in M.MESSAGE_KINDS}})
+        cur = self._cur
+        schema = vol.Schema(
+            {
+                _opt(CONF_AI_TASK, cur): selector.EntitySelector(selector.EntitySelectorConfig(domain="ai_task")),
+                vol.Required(CONF_MORNING, default=bool(cur[CONF_MORNING])): selector.BooleanSelector(),
+                vol.Required(CONF_MORNING_WHEN, default=cur[CONF_MORNING_WHEN]): _choice(M.MORNING_WHEN, "morning_when"),
+                vol.Required(CONF_MORNING_TIME, default=cur[CONF_MORNING_TIME]): selector.TimeSelector(),
+                vol.Required(CONF_MORNING_DAYS, default=list(cur[CONF_MORNING_DAYS])): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=M.WEEKDAYS, multiple=True, translation_key="weekday",
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Required(CONF_MORNING_USEFUL, default=bool(cur[CONF_MORNING_USEFUL])): selector.BooleanSelector(),
+                vol.Required(CONF_MONTHLY, default=bool(cur[CONF_MONTHLY])): selector.BooleanSelector(),
+                vol.Required(CONF_DRIFT, default=bool(cur[CONF_DRIFT])): selector.BooleanSelector(),
+                _opt(CONF_SMS_ENTITY, cur): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=self._sms_targets(), custom_value=True, mode=selector.SelectSelectorMode.DROPDOWN
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="messages", data_schema=schema)
+
+    async def async_step_message_channels(self, user_input=None) -> ConfigFlowResult:
+        """Canal de chaque type de message ; n'apparaît qu'avec un canal SMS (I6)."""
+        if user_input is not None:
+            return self._save({**self._messages, **user_input})
+        cur = self._cur
+        schema = vol.Schema(
+            {
+                vol.Required(f"channel_{k}", default=cur.get(f"channel_{k}") or "notification"): _choice(M.CHANNELS, "channel")
+                for k in M.MESSAGE_KINDS
+            }
+        )
+        return self.async_show_form(step_id="message_channels", data_schema=schema)
 
     async def async_step_advanced(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:

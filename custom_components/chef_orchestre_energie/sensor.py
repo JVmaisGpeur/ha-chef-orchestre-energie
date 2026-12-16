@@ -175,11 +175,28 @@ COST_SENSORS: tuple[ChefSensorDescription, ...] = (
 )
 
 
+def _advice(o: Orchestrator, _p: Plan | None) -> str | None:
+    a = o.messenger.advice
+    return None if not a else str(a.get("text") or "")[:255]
+
+
+def _report(o: Orchestrator, _p: Plan | None) -> str | None:
+    r = o.messenger.report
+    return None if not r else r.get("month")
+
+
+# v1.5.0 (spécification 1.7.0) : conseil du jour et bilan du mois, texte complet en attribut
+MESSAGE_SENSORS: tuple[ChefSensorDescription, ...] = (
+    ChefSensorDescription(key="daily_advice", icon="mdi:lightbulb-on-outline", value_fn=_advice),
+    ChefSensorDescription(key="monthly_report", icon="mdi:file-chart-outline", value_fn=_report),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback
 ) -> None:
     orch: Orchestrator = entry.runtime_data
-    async_add_entities([ChefSensor(orch, d) for d in SENSORS])
+    async_add_entities([ChefSensor(orch, d) for d in SENSORS + MESSAGE_SENSORS])
     from . import sources as src
 
     created: set[str] = set()
@@ -225,6 +242,14 @@ class ChefSensor(ChefEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any] | None:
         key = self.entity_description.key
         plan = self.orch.plan
+        if key == "daily_advice":
+            a = self.orch.messenger.advice or {}
+            return {"text": a.get("text"), "date": a.get("date"), "by_ai": bool(a.get("ai")),
+                    "sent": bool(a.get("sent")), "useful": a.get("useful")}
+        if key == "monthly_report":
+            r = self.orch.messenger.report or {}
+            return {"text": r.get("text"), "short": r.get("short"), "by_ai": bool(r.get("ai")),
+                    "data": r.get("data"), "drift": self.orch.messenger.drift_found}
         if key == "night_plan":
             if plan is None:
                 return None

@@ -50,12 +50,14 @@
           "power_sensor": "Capteur de puissance (détection de marche)",
           "state_entity": "Entité marche/arrêt (détection de marche)",
           "add_another": "En ajouter un autre ensuite",
-          "battery_powered": "Alimenté par les batteries"
+          "battery_powered": "Alimenté par les batteries",
+          "category": "Catégorie envoyée à l'IA"
         },
         "data_description": {
           "power_kw": "Puissance nominale en kW, par exemple 3 pour un chauffe-eau de 3 000 W.",
           "power_sensor": "Facultatif : sert à savoir s'il est en marche.",
-          "battery_powered": "Non : les batteries ne couvrent pas sa puissance quand il est en marche (il prend le réseau ou le solaire). Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route."
+          "battery_powered": "Non : les batteries ne couvrent pas sa puissance quand il est en marche (il prend le réseau ou le solaire). Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route.",
+          "category": "Le nom générique envoyé à l'IA à la place du nom de votre appareil. Le vrai nom est remis dans le message que vous recevez."
         }
       },
       "measure": {
@@ -120,7 +122,8 @@
           "loads": "Gros consommateurs",
           "notifications": "Notifications",
           "advanced": "Avancé",
-          "routers": "Routeurs solaires"
+          "routers": "Routeurs solaires",
+          "messages": "Messages et assistant IA"
         }
       },
       "economy": {
@@ -269,11 +272,13 @@
           "power_sensor": "Capteur de puissance (détection de marche)",
           "state_entity": "Entité marche/arrêt (détection de marche)",
           "power_kw": "Puissance",
-          "battery_powered": "Alimenté par les batteries"
+          "battery_powered": "Alimenté par les batteries",
+          "category": "Catégorie envoyée à l'IA"
         },
         "data_description": {
           "power_kw": "Puissance nominale en kW.",
-          "battery_powered": "Non : les batteries ne couvrent pas sa puissance quand il est en marche (il prend le réseau ou le solaire). Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route."
+          "battery_powered": "Non : les batteries ne couvrent pas sa puissance quand il est en marche (il prend le réseau ou le solaire). Nécessite ha-zendure-solarflow-local 1.6.0 ou plus récente et un capteur de mise en route.",
+          "category": "Le nom générique envoyé à l'IA à la place du nom de votre appareil. Le vrai nom est remis dans le message que vous recevez."
         }
       },
       "routers": {
@@ -295,6 +300,42 @@
         "description": "Usage de {router}.",
         "data": {
           "usage": "Usage"
+        }
+      },
+      "messages": {
+        "title": "Messages",
+        "description": "SEE peut envoyer un conseil chaque matin, un bilan le 1er du mois et une alerte quand un appareil consomme nettement plus que d'habitude. L'IA ne décide de rien : elle met en phrases les chiffres de SEE. Avec une IA en ligne, seuls des chiffres anonymes quittent la maison : aucun nom, aucune adresse, aucun nom d'appareil ni de pièce, aucun fournisseur. Sans IA, les mêmes messages partent avec un texte fixe.",
+        "data": {
+          "ai_task_entity": "Entité de tâche IA",
+          "morning_advice": "Conseil du matin",
+          "morning_when": "Moment du conseil",
+          "morning_time": "Heure du conseil",
+          "morning_days": "Jours du conseil",
+          "morning_only_useful": "Seulement les jours où il y a quelque chose à faire",
+          "monthly_report": "Bilan du mois",
+          "drift_alerts": "Alertes « appareil qui dérive »",
+          "sms_entity": "Canal SMS"
+        },
+        "data_description": {
+          "ai_task_entity": "L'IA ne décide de rien : elle met en phrases les chiffres de SEE. Avec une IA en ligne, seuls des chiffres anonymes sont envoyés : aucun nom, aucune adresse, aucun nom d'appareil. Un modèle installé dans la maison garde tout chez vous. Vide : texte fixe.",
+          "morning_advice": "Soleil prévu, créneau conseillé pour les appareils à départ différé, couleur du jour, charge de la nuit.",
+          "morning_when": "À l'heure choisie, ou au lever du soleil.",
+          "morning_days": "Jours où le conseil est envoyé.",
+          "morning_only_useful": "Oui : pas de message un jour sans soleil ni rien à décaler.",
+          "monthly_report": "Le 1er du mois à 8 h : ce que l'électricité a coûté, la part du soleil, les économies de la batterie, la comparaison avec le même mois de l'an dernier et le comparatif d'offres de Tarifs.",
+          "drift_alerts": "Un appareil qui consomme au moins 20 % et 5 kWh de plus sur 30 jours qu'à la même saison l'an dernier (ou que les 3 mois précédents). Une alerte par appareil et par mois au plus. Les causes proposées sont des pistes, pas un diagnostic.",
+          "sms_entity": "Entité ou service de notification qui envoie des SMS. Choisi : l'écran suivant règle le canal de chaque message. Vide : tout part par notification."
+        }
+      },
+      "message_channels": {
+        "title": "Canal de chaque message",
+        "description": "Notification sur l'application, SMS, ou les deux. Un SMS est toujours court (300 caractères au plus) ; le détail reste dans l'application.",
+        "data": {
+          "channel_morning": "Conseil du matin",
+          "channel_monthly": "Bilan du mois",
+          "channel_drift": "Appareil qui dérive",
+          "channel_plan": "Plan de la nuit",
+          "channel_alerts": "Alertes (puissance, charge complète, ballon)"
         }
       }
     },
@@ -411,6 +452,54 @@
       "options": {
         "spread": "Étalée dès le début des heures creuses",
         "late": "Le plus tard possible"
+      }
+    },
+    "load_category": {
+      "options": {
+        "water_heater": "Ballon d'eau chaude",
+        "heat_pump": "Pompe à chaleur",
+        "heating": "Chauffage",
+        "air_conditioning": "Climatisation",
+        "ev": "Véhicule électrique",
+        "fridge": "Réfrigérateur",
+        "freezer": "Congélateur",
+        "washing_machine": "Lave-linge",
+        "dishwasher": "Lave-vaisselle",
+        "dryer": "Sèche-linge",
+        "oven": "Four, plaques",
+        "pool": "Piscine",
+        "other": "Appareil"
+      }
+    },
+    "morning_when": {
+      "options": {
+        "time": "À l'heure choisie",
+        "sunrise": "Au lever du soleil"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "Lundi",
+        "tue": "Mardi",
+        "wed": "Mercredi",
+        "thu": "Jeudi",
+        "fri": "Vendredi",
+        "sat": "Samedi",
+        "sun": "Dimanche"
+      }
+    },
+    "channel": {
+      "options": {
+        "notification": "Notification",
+        "sms": "SMS",
+        "both": "Les deux"
+      }
+    },
+    "message_type": {
+      "options": {
+        "morning": "Conseil du matin",
+        "monthly": "Bilan du mois écoulé",
+        "drift": "Recherche des appareils qui dérivent"
       }
     }
   },
@@ -546,6 +635,12 @@
       },
       "solar_tomorrow": {
         "name": "Production solaire prévue demain"
+      },
+      "daily_advice": {
+        "name": "Conseil du jour"
+      },
+      "monthly_report": {
+        "name": "Bilan du mois"
       }
     },
     "switch": {
@@ -736,6 +831,15 @@
     },
     "notify_hygiene_missed": {
       "message": "Hygiène du ballon {name} : 55 °C n'ont pas été tenus depuis 24 h (sonde : {temperature} °C). Le rattrapage se fera aux heures creuses suivantes, ou chauffez maintenant depuis le routeur."
+    },
+    "advice_title": {
+      "message": "SEE – conseil du jour"
+    },
+    "report_title": {
+      "message": "SEE – bilan du mois"
+    },
+    "drift_title": {
+      "message": "SEE – appareil qui dérive"
     }
   },
   "services": {
@@ -854,6 +958,20 @@
         "cancel": {
           "name": "Annuler",
           "description": "Retire l'annonce de ce soir-là."
+        }
+      }
+    },
+    "send_message": {
+      "name": "Envoyer un message",
+      "description": "Envoie tout de suite le conseil du matin, le bilan du mois écoulé ou la recherche des appareils qui dérivent, par les canaux choisis (pour l'essayer).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Vide : toutes."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message à envoyer."
         }
       }
     }

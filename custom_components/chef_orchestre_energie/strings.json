@@ -50,12 +50,14 @@
           "power_sensor": "Power sensor (running detection)",
           "state_entity": "On/off entity (running detection)",
           "add_another": "Add another one next",
-          "battery_powered": "Powered by the batteries"
+          "battery_powered": "Powered by the batteries",
+          "category": "Category sent to the AI"
         },
         "data_description": {
           "power_kw": "Rated power in kW, for example 3 for a 3,000 W water heater.",
           "power_sensor": "Optional: tells whether it is running.",
-          "battery_powered": "No: the batteries do not cover its power while it runs (it takes the grid or the sun). Needs ha-zendure-solarflow-local 1.6.0 or newer and a running detection sensor."
+          "battery_powered": "No: the batteries do not cover its power while it runs (it takes the grid or the sun). Needs ha-zendure-solarflow-local 1.6.0 or newer and a running detection sensor.",
+          "category": "The generic name sent to the AI instead of your device's name. The real name is put back in the message you receive."
         }
       },
       "measure": {
@@ -120,7 +122,8 @@
           "loads": "Large appliances",
           "notifications": "Notifications",
           "advanced": "Advanced",
-          "routers": "Solar routers"
+          "routers": "Solar routers",
+          "messages": "Messages and AI assistant"
         }
       },
       "economy": {
@@ -269,11 +272,13 @@
           "power_sensor": "Power sensor (running detection)",
           "state_entity": "On/off entity (running detection)",
           "power_kw": "Power",
-          "battery_powered": "Powered by the batteries"
+          "battery_powered": "Powered by the batteries",
+          "category": "Category sent to the AI"
         },
         "data_description": {
           "power_kw": "Rated power in kW.",
-          "battery_powered": "No: the batteries do not cover its power while it runs (it takes the grid or the sun). Needs ha-zendure-solarflow-local 1.6.0 or newer and a running detection sensor."
+          "battery_powered": "No: the batteries do not cover its power while it runs (it takes the grid or the sun). Needs ha-zendure-solarflow-local 1.6.0 or newer and a running detection sensor.",
+          "category": "The generic name sent to the AI instead of your device's name. The real name is put back in the message you receive."
         }
       },
       "routers": {
@@ -295,6 +300,42 @@
         "description": "Use of {router}.",
         "data": {
           "usage": "Use"
+        }
+      },
+      "messages": {
+        "title": "Messages",
+        "description": "SEE can send advice every morning, a report on the 1st of the month and an alert when a device uses clearly more than usual. The AI decides nothing: it puts SEE's figures into sentences. With an online AI, only anonymous figures leave the home: no name, no address, no device or room name, no supplier. Without AI, the same messages are sent with a fixed text.",
+        "data": {
+          "ai_task_entity": "AI task entity",
+          "morning_advice": "Morning advice",
+          "morning_when": "When to send the advice",
+          "morning_time": "Advice time",
+          "morning_days": "Advice days",
+          "morning_only_useful": "Only on days with something to do",
+          "monthly_report": "Monthly report",
+          "drift_alerts": "\"Drifting device\" alerts",
+          "sms_entity": "SMS channel"
+        },
+        "data_description": {
+          "ai_task_entity": "The AI decides nothing: it puts SEE's figures into sentences. With an online AI, only anonymous figures are sent: no name, no address, no device name. A model installed at home keeps everything with you. Empty: fixed text.",
+          "morning_advice": "Expected sun, suggested slot for delay-start appliances, colour of the day, tonight's charge.",
+          "morning_when": "At the chosen time, or at sunrise.",
+          "morning_days": "Days when the advice is sent.",
+          "morning_only_useful": "Yes: no message on a day without sun and nothing to shift.",
+          "monthly_report": "On the 1st at 8 am: what electricity cost, the share of sun, the battery savings, the comparison with the same month last year and the Tarifs offer comparison.",
+          "drift_alerts": "A device using at least 20 % and 5 kWh more over 30 days than in the same season last year (or than the previous 3 months). At most one alert per device and per month. The causes given are leads, not a diagnosis.",
+          "sms_entity": "Notify entity or service that sends text messages. Chosen: the next screen sets the channel of each message. Empty: everything goes by notification."
+        }
+      },
+      "message_channels": {
+        "title": "Channel of each message",
+        "description": "Notification in the app, SMS, or both. A text message is always short (300 characters at most); the details stay in the app.",
+        "data": {
+          "channel_morning": "Morning advice",
+          "channel_monthly": "Monthly report",
+          "channel_drift": "Drifting device",
+          "channel_plan": "Night plan",
+          "channel_alerts": "Alerts (power, full charge, water heater)"
         }
       }
     },
@@ -411,6 +452,54 @@
       "options": {
         "spread": "Spread from the start of off-peak hours",
         "late": "As late as possible"
+      }
+    },
+    "load_category": {
+      "options": {
+        "water_heater": "Water heater",
+        "heat_pump": "Heat pump",
+        "heating": "Heating",
+        "air_conditioning": "Air conditioning",
+        "ev": "Electric vehicle",
+        "fridge": "Fridge",
+        "freezer": "Freezer",
+        "washing_machine": "Washing machine",
+        "dishwasher": "Dishwasher",
+        "dryer": "Dryer",
+        "oven": "Oven, hob",
+        "pool": "Pool",
+        "other": "Device"
+      }
+    },
+    "morning_when": {
+      "options": {
+        "time": "At the chosen time",
+        "sunrise": "At sunrise"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    },
+    "channel": {
+      "options": {
+        "notification": "Notification",
+        "sms": "SMS",
+        "both": "Both"
+      }
+    },
+    "message_type": {
+      "options": {
+        "morning": "Morning advice",
+        "monthly": "Report of the past month",
+        "drift": "Search for drifting devices"
       }
     }
   },
@@ -546,6 +635,12 @@
       },
       "solar_tomorrow": {
         "name": "Forecast solar production tomorrow"
+      },
+      "daily_advice": {
+        "name": "Advice of the day"
+      },
+      "monthly_report": {
+        "name": "Monthly report"
       }
     },
     "switch": {
@@ -736,6 +831,15 @@
     },
     "notify_hygiene_missed": {
       "message": "Water heater {name} hygiene: 55 °C was not held in the last 24 h (probe: {temperature} °C). It will catch up during the next off-peak hours, or heat now from the router."
+    },
+    "advice_title": {
+      "message": "SEE – advice of the day"
+    },
+    "report_title": {
+      "message": "SEE – monthly report"
+    },
+    "drift_title": {
+      "message": "SEE – drifting device"
     }
   },
   "services": {
@@ -854,6 +958,20 @@
         "cancel": {
           "name": "Cancel",
           "description": "Removes the announcement for that evening."
+        }
+      }
+    },
+    "send_message": {
+      "name": "Send a message",
+      "description": "Sends right away the morning advice, the report of the past month or the search for drifting devices, through the chosen channels (to try it).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Message to send."
         }
       }
     }

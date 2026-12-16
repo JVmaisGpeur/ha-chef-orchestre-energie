@@ -501,3 +501,202 @@ async def test_v1412_cycle_complet_minute_par_minute(hass: HomeAssistant, cas: s
         assert releve[-1][1] != "grid_charge" and releve[-1][2] == 2400
     orch.auto_control = False
     await _decharger(hass, entry)
+
+
+# ---------------------------------------------------------------- v1.5.0 (spécification 1.7.0)
+JOURS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+MESSAGES = {"morning_advice": True, "morning_when": "time", "morning_time": "07:30:00", "morning_days": JOURS,
+            "morning_only_useful": True, "monthly_report": True, "drift_alerts": True}
+
+
+def _services_fictifs(hass: HomeAssistant, ia_reponse=None):
+    """Notification, SMS (ancien service) et tâche IA fictifs ; renvoie la liste des appels."""
+    import asyncio
+
+    from homeassistant.core import SupportsResponse
+
+    appels: list[tuple[str, str, dict]] = []
+
+    async def notif(call):
+        appels.append(("notify", call.service, dict(call.data)))
+
+    async def ia(call):
+        appels.append(("ai_task", call.service, dict(call.data)))
+        rep = ia_reponse(call.data["instructions"]) if ia_reponse else "Texte"
+        if rep == "lent":
+            await asyncio.sleep(1)
+        if isinstance(rep, Exception):
+            raise rep
+        return {"conversation_id": "x", "data": rep}
+
+    hass.services.async_register("notify", "telephone", notif)
+    hass.services.async_register("notify", "sms_test", notif)
+    hass.services.async_register("ai_task", "generate_data", ia, supports_response=SupportsResponse.ONLY)
+    return appels
+
+
+async def _regler_messages(hass: HomeAssistant, entry, ia: str | None, canaux: dict | None):
+    opts = hass.config_entries.options
+    r = await opts.async_init(entry.entry_id)
+    r = await opts.async_configure(r["flow_id"], {"next_step_id": "notifications"})
+    r = await opts.async_configure(r["flow_id"], {"notify_service": "notify.telephone", "notify_level": "alerts"})
+    await hass.async_block_till_done()
+    r = await opts.async_init(entry.entry_id)
+    r = _ecran(await opts.async_configure(r["flow_id"], {"next_step_id": "messages"}), "messages")
+    data = dict(MESSAGES)
+    if ia:
+        data["ai_task_entity"] = ia
+    if canaux is None:
+        r = await opts.async_configure(r["flow_id"], data)
+    else:
+        r = _ecran(await opts.async_configure(r["flow_id"], {**data, "sms_entity": "notify.sms_test"}), "message_channels")
+        r = await opts.async_configure(r["flow_id"], canaux)
+    assert r["type"] is FlowResultType.CREATE_ENTRY, r
+    await hass.async_block_till_done()
+    return hass.config_entries.async_get_entry(entry.entry_id)
+
+
+async def test_v150_sans_sms_ni_ia(hass: HomeAssistant) -> None:
+    """Sans canal SMS : pas d'écran des canaux ; sans IA : texte fixe ; rien les jours sans rien à faire."""
+    _environnement(hass)
+    appels = _services_fictifs(hass)
+    entry = await _assistant(hass)
+    entry = await _regler_messages(hass, entry, None, None)
+    assert entry.options["channel_alerts"] == "notification" and not entry.options.get("sms_entity")
+    orch = entry.runtime_data
+
+    from custom_components.chef_orchestre_energie import messages as M
+
+    with patch.object(type(orch.messenger), "morning_facts", lambda self, now: M.MorningFacts(solar_kwh=0.5, soc=40)):
+        assert await orch.messenger.async_morning() is None  # rien à faire : pas de message
+        assert not appels
+        await hass.services.async_call(DOMAIN, "send_message", {"message": "morning"}, blocking=True)
+    assert [a[1] for a in appels] == ["telephone"], appels
+    assert appels[0][2]["message"] == "Little sun: 0.5 kWh expected." and appels[0][2]["title"] == "SEE – advice of the day"
+    ents = _entites(hass, entry)
+    conseil = next(e for u, e in ents.items() if u.endswith("_daily_advice"))
+    assert hass.states.get(conseil).attributes["by_ai"] is False
+    assert any(u.endswith("_monthly_report") for u in ents)
+    await _decharger(hass, entry)
+
+
+async def test_v150_canaux_et_sms(hass: HomeAssistant) -> None:
+    """Alerte par SMS, conseil par notification, bilan par SMS court : une fois chacun."""
+    _environnement(hass)
+    appels = _services_fictifs(hass)
+    entry = await _assistant(hass)
+    canaux = {"channel_morning": "notification", "channel_monthly": "sms", "channel_drift": "both",
+              "channel_plan": "notification", "channel_alerts": "sms"}
+    entry = await _regler_messages(hass, entry, None, canaux)
+    orch = entry.runtime_data
+    await orch._async_send("notify_power_alert", {"limit": "3000 W"})
+    assert [a[1] for a in appels] == ["sms_test"], appels
+    appels.clear()
+    await hass.services.async_call(DOMAIN, "send_message", {"message": "morning"}, blocking=True)
+    assert [a[1] for a in appels] == ["telephone"], appels
+    appels.clear()
+    await hass.services.async_call(DOMAIN, "send_message", {"message": "monthly"}, blocking=True)
+    assert [a[1] for a in appels] == ["sms_test"], appels
+    sms = appels[0][2]["message"]
+    assert len(sms) <= 300 and sms.endswith("Details in the app."), sms
+    await _decharger(hass, entry)
+
+
+async def test_v150_ia_controlee(hass: HomeAssistant, caplog) -> None:
+    """Chiffre inventé, IA en erreur ou trop lente : texte fixe et message dans le journal."""
+    _environnement(hass)
+    reponses = iter(["Sun: 17 kWh expected.", RuntimeError("panne"), "lent", "Sun: 14 kWh today, run things from 11 to 14."])
+    appels = _services_fictifs(hass, lambda _i: next(reponses))
+    entry = await _assistant(hass)
+    entry = await _regler_messages(hass, entry, "ai_task.test", None)
+    orch = entry.runtime_data
+
+    from custom_components.chef_orchestre_energie import messages as M
+
+    faits = M.MorningFacts(solar_kwh=14.0, surplus=(11, 14), soc=60)
+    fixe = M.morning_text(faits, "en")
+    with patch.object(type(orch.messenger), "morning_facts", lambda self, now: faits), \
+         patch("custom_components.chef_orchestre_energie.messages.AI_TIMEOUT_S", 0.05):
+        for _ in range(3):
+            await orch.messenger.async_morning(force=True)
+            assert orch.messenger.advice["text"] == fixe and orch.messenger.advice["ai"] is False
+        await orch.messenger.async_morning(force=True)
+    assert orch.messenger.advice["ai"] is True
+    assert orch.messenger.advice["text"] == "Sun: 14 kWh today, run things from 11 to 14."
+    journal = caplog.text
+    assert "absents des données" in journal and "IA indisponible" in journal and "trop lente" in journal
+    envoyes = [a[2]["instructions"] for a in appels if a[0] == "ai_task"]
+    assert len(envoyes) == 4
+    for texte in envoyes:
+        assert hass.config.location_name not in texte and str(hass.config.latitude) not in texte
+    await _decharger(hass, entry)
+
+
+async def test_v150_anonymisation_derive_et_outils(hass: HomeAssistant, caplog) -> None:
+    """Nom d'appareil jamais envoyé ; vrai nom dans le message reçu ; une alerte par mois ; outil cout."""
+    from datetime import timedelta
+
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import llm
+    from homeassistant.util import dt as dt_util
+
+    _environnement(hass)
+    envoyes: list[str] = []
+
+    def ia(instructions):
+        envoyes.append(instructions)
+        return "[APPAREIL_1] uses 25 % more than last year."
+
+    appels = _services_fictifs(hass, ia)
+    ar.async_get(hass).async_create("Chambre des enfants")
+    entry = await _assistant(hass)
+    entry = await _regler_messages(hass, entry, "ai_task.test", None)
+    charges = [{**entry.options.get("loads", entry.data.get("loads"))[0]},
+               {"name": "Clim chambre des enfants", "kind": "other", "power_w": 900, "battery_powered": True,
+                "energy_sensor": "sensor.clim_energie", "category": "air_conditioning"}]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "loads": charges})
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_get_entry(entry.entry_id)
+    orch = entry.runtime_data
+    messenger = type(orch.messenger)
+    maintenant = dt_util.now()
+
+    async def series(self, ids, start, end):
+        if "sensor.clim_energie" not in ids:
+            return None
+        if end > maintenant - timedelta(days=2):  # 30 derniers jours
+            return {start + timedelta(hours=h): 32 / 720 for h in range(720)}
+        if end < maintenant - timedelta(days=300):  # même saison l'an dernier
+            return {start + timedelta(hours=h): 25.6 / 720 for h in range(720)}
+        if start.month == 7 and end - start <= timedelta(days=31):  # question « cout 2026-07 »
+            return {start: 2.0, start + timedelta(hours=1): 3.0}
+        return None
+
+    async def prix(self, start, end):
+        return {start: 0.2, start + timedelta(hours=1): 0.3}
+
+    with patch.object(messenger, "_series", series), patch.object(messenger, "_prices", prix):
+        trouves = await orch.messenger.async_check_drift()
+        assert len(trouves) == 1 and trouves[0]["pct"] == 25
+        assert await orch.messenger.async_check_drift() == []  # pas deux alertes dans le mois
+        # Outil de l'assistant (I4) : coût de la climatisation en juillet, sans rien commander
+        from custom_components.chef_orchestre_energie.messenger import CostTool
+
+        appels_avant = len(appels)
+        rep = await CostTool(orch.messenger).answer({"periode": "2026-07", "appareil": "A/C"})
+        assert rep["appareil"] == "air conditioning" and rep["energie_kwh"] == 5.0 and rep["cout_eur"] == 1.3, rep
+        assert "Clim" not in str(rep) and len(appels) == appels_avant
+
+    assert len(envoyes) == 1
+    assert "[APPAREIL_" in envoyes[0] and "air conditioning" in envoyes[0]
+    assert "Clim" not in envoyes[0] and "enfants" not in envoyes[0].lower()
+    recus = [a[2]["message"] for a in appels if a[1] == "telephone"]
+    assert recus == ["Clim chambre des enfants uses 25 % more than last year."], recus
+
+    # Nom de pièce glissé dans les données : rien n'est envoyé, texte fixe
+    texte, par_ia = await orch.messenger.compose("morning", {"note": "Chambre des enfants"}, "fixe", orch.messenger.anonymizer([]))
+    assert (texte, par_ia) == ("fixe", False) and len(envoyes) == 1
+    assert "donnée personnelle" in caplog.text
+    # API déclarée pour les agents de conversation
+    assert any(a.name == "Énergie – SEE" for a in llm.async_get_apis(hass))
+    await _decharger(hass, entry)

@@ -141,3 +141,21 @@ plan_usage:
       default: false
       selector:
         boolean:
+
+send_message:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    message:
+      required: true
+      default: morning
+      selector:
+        select:
+          translation_key: message_type
+          options:
+            - morning
+            - monthly
+            - drift

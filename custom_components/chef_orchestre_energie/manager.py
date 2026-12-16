@@ -182,6 +182,8 @@ from .planner import (
     spread_power_w,
     wants_full_charge,
 )
+from .messenger import Messenger
+from .messages import message_kind
 from .precision import PrecisionMixin
 from .soc_keeper import VERSION as KEEPER_VERSION, SocKeeper, Target
 from .timeline import (
@@ -327,6 +329,9 @@ class Orchestrator(PrecisionMixin):
         self.ev_charges: list[dict[str, Any]] = []
         # v1.4.2 : journal, confiance, marge automatique, ombres, neige
         self._precision_init()
+        # v1.5.0 : conseil du matin, bilan du mois, dérive, canaux, IA
+        self.last_month_savings: dict[str, Any] | None = None
+        self.messenger = Messenger(self)
 
     # ------------------------------------------------------------ cycle de vie
     async def async_start(self) -> None:
@@ -342,6 +347,7 @@ class Orchestrator(PrecisionMixin):
             async_track_time_interval(hass, self._control_tick, timedelta(seconds=CONTROL_INTERVAL_S)),
             async_track_time_change(hass, self._learn_tick, hour=0, minute=35, second=0),
         ]
+        self._unsubs += self.messenger.start()
         watched = [
             self.tariff_entities.get(k) for k in ("puissance_souscrite", "offre", "tempo_demain")
         ] + [self.battery_entities.get(k) for k in ("usable_capacity", "max_charge_power")]
@@ -442,6 +448,8 @@ class Orchestrator(PrecisionMixin):
         if data and data.get("controller") != CONTROLLER_NAME:
             self._old_name_routers = {r["device_id"] for r in self.routers}
         self._precision_restore(data)
+        self.messenger.restore(data)
+        self.last_month_savings = data.get("last_month_savings")
         ov = data.get("override")
         if ov and dt_util.parse_datetime(ov.get("until", "")) and dt_util.parse_datetime(
             ov["until"]
@@ -479,6 +487,8 @@ class Orchestrator(PrecisionMixin):
             "fc_notified": self._fc_notified,
             "controller": CONTROLLER_NAME,
             **self._precision_dump(),
+            **self.messenger.dump(),
+            "last_month_savings": self.last_month_savings,
         }
 
     def _save(self) -> None:
@@ -2342,6 +2352,9 @@ class Orchestrator(PrecisionMixin):
         now = dt_util.now()
         month = now.strftime("%Y-%m")
         if month != self._savings_month:
+            if self._savings_month:
+                # v1.5.0 : gardé pour le bilan du mois écoulé
+                self.last_month_savings = {"month": self._savings_month, "eur": round(self.monthly_savings, 2)}
             self._savings_month, self.monthly_savings = month, 0.0
         last, self._last_tick = self._last_tick, now
         price = src.state_float(self.hass, self.tariff_entities.get("prix_actuel"))
@@ -2504,9 +2517,8 @@ class Orchestrator(PrecisionMixin):
 
     async def _async_send(self, key: str, placeholders: dict[str, str]) -> None:
         service = (self.cfg.get(CONF_NOTIFY_SERVICE) or "").strip()
-        if not service or self.cfg[CONF_NOTIFY_LEVEL] == "none":
+        if (not service and not self.messenger.sms_target) or self.cfg[CONF_NOTIFY_LEVEL] == "none":
             return
-        service = service.removeprefix("notify.")
         lang = self.hass.config.language
         texts = await async_get_translations(self.hass, lang, "exceptions", {DOMAIN})
         if not texts and lang != "en":
@@ -2518,12 +2530,8 @@ class Orchestrator(PrecisionMixin):
             message = message.format(**placeholders)
         except (KeyError, IndexError):
             pass
-        try:
-            await self.hass.services.async_call(
-                "notify", service, {"title": title, "message": message}, blocking=False
-            )
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Notification impossible (%s) : %s", service, err)
+        # v1.5.0 (I6) : notification, SMS ou les deux, selon le type de message
+        await self.messenger.deliver(message_kind(key), title, message)
 
     # formats selon la langue de Home Assistant
     @property
