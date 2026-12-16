@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 – à publier
+## 1.5.0 – 16/12/2026
 
 SEE parle : conseil du matin, bilan du mois, appareil qui dérive, questions à l'assistant (spécification 1.7.0). Comprend les corrections de la 1.4.14.
 
