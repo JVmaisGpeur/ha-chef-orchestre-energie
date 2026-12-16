@@ -147,3 +147,11 @@ def test_cout_d_une_serie():
     energy = {1: 2.0, 2: 1.0, 3: 0.0}
     assert M.energy_cost(energy, {1: 0.2, 2: 0.3}) == (3.0, 0.7000000000000001) or abs(M.energy_cost(energy, {1: 0.2, 2: 0.3})[1] - 0.7) < 1e-9
     assert M.energy_cost(energy, {1: 0.2})[1] is None  # prix manquants
+
+
+def test_erreur_de_l_ia_sur_une_ligne():
+    long = 'Sorry, I had a problem: {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "' + "x" * 2000 + '"}}'
+    assert M.short_error(long) == "quota de l'IA dépassé"
+    assert M.short_error("Invalid API key provided") == "accès refusé par le fournisseur de l'IA"
+    assert M.short_error(RuntimeError("panne")) == "panne"
+    assert len(M.short_error("y" * 500)) <= 120

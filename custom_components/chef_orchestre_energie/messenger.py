@@ -250,7 +250,8 @@ class Messenger:
             return fixed, False
         except Exception as err:  # noqa: BLE001
             self.last_ai_error = "error"
-            _LOGGER.warning("IA indisponible pour le message %s (%s) : texte fixe", kind, err)
+            _LOGGER.warning("IA indisponible pour le message %s (%s) : texte fixe", kind, M.short_error(err))
+            _LOGGER.debug("Erreur complète de l'IA : %s", err)
             return fixed, False
         text = str((resp or {}).get("data") or "").strip()
         if not text or len(text) > 2000:

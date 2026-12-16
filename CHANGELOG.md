@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1 – 17/12/2026
+
+- **Journal plus lisible** : quand l'IA ne répond pas, l'avertissement tient sur une ligne et donne la cause (« quota de l'IA dépassé », « accès refusé », « délai dépassé »…) au lieu de recopier toute la réponse d'erreur du fournisseur. Le détail complet reste visible en mode débogage. Le texte fixe part toujours à la place.
+
 ## 1.5.0 – 16/12/2026
 
 SEE parle : conseil du matin, bilan du mois, appareil qui dérive, questions à l'assistant (spécification 1.7.0). Comprend les corrections de la 1.4.14.

@@ -271,6 +271,22 @@ def invented_numbers(text: str, allowed: set[float]) -> list[float]:
     return bad
 
 
+# ------------------------------------------------------------------ journal
+def short_error(err: object, limit: int = 120) -> str:
+    """Cause d'une erreur de l'IA en une ligne (une réponse d'erreur complète peut faire 2 000 caractères)."""
+    text = str(err)
+    low = text.lower()
+    if "429" in text or "quota" in low or "resource_exhausted" in low or "rate limit" in low:
+        return "quota de l'IA dépassé"
+    if "401" in text or "403" in text or "api key" in low or "permission" in low:
+        return "accès refusé par le fournisseur de l'IA"
+    if "timeout" in low or "timed out" in low:
+        return "délai dépassé"
+    first = " ".join(text.split(":", 1)[0].split()) if ":" in text[:limit] else " ".join(text.split())
+    first = first or type(err).__name__
+    return first if len(first) <= limit else first[: limit - 1] + "…"
+
+
 # ------------------------------------------------------------------ SMS (I6)
 def sms_text(text: str, lang: str, short: str | None = None) -> str:
     """Un SMS ne dépasse jamais 300 caractères ; le détail reste dans l'application."""

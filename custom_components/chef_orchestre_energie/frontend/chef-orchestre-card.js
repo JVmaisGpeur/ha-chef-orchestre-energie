@@ -9,7 +9,7 @@
  *   show_settings: true    # réglages rapides
  *   show_days: true        # plan du jour et plan du lendemain (v1.4.0)
  */
-const CARD_VERSION = "1.5.0";
+const CARD_VERSION = "1.5.1";
 const DOMAIN = "chef_orchestre_energie";
 
 const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "ev", "gain", "savings", "days", "chart", "modes", "settings", "advice", "report", "drift"];
