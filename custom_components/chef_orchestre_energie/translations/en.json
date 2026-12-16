@@ -211,7 +211,7 @@
               "outdoor_temperature": "Any probe: north side, in the shade, sheltered, away from a heated wall.",
               "snow_camera": "It must only film your own property, never the street or the neighbours. Draw the panel zone on the card. Analysed at home, no image kept.",
               "snow_risk": "Off: region without snow or heated panels.",
-              "snow_order_1": "The first sign that answers wins: rank them from most to least reliable. A sign chosen twice keeps its best rank."
+              "snow_order_1": "The first sign that answers wins: rank them from most to least reliable. A sign chosen twice keeps its best rank. Your answer on the card always comes first, whatever its rank here; \"Panels clear\" does not hide snow still forecast."
             }
           }
         }

@@ -536,16 +536,34 @@ def battery_fills(stock_kwh: float, night_consumption_kwh: float, need_kwh: floa
 
 
 # ------------------------------------------------------------------ Q4 : niveau et ombres
+def _ratio(pairs: list[tuple[float, float]]) -> float | None:
+    total_f = sum(f for f, _ in pairs)
+    total_r = sum(r for _, r in pairs)
+    if total_f <= 0:
+        return None
+    return min(LEVEL_MAX, max(LEVEL_MIN, total_r / total_f))
+
+
 def level_factor(pairs: list[tuple[float, float]]) -> float:
-    """Réel ÷ prévu sur les jours fournis, borné entre 0,3 et 2,0 (v1.4.2, 0,5–1,5 avant)."""
+    """Réel ÷ prévu, borné entre 0,3 et 2,0 (v1.4.2, 0,5–1,5 avant).
+
+    v1.4.14 : calculé sur les seuls jours clairs (production ≥ 60 % de la prévision
+    corrigée par le niveau de tous les jours, comme le masque d'ombre). Un brouillard
+    ou des nuages que la météo n'avait pas vus ne font plus baisser le niveau des jours
+    suivants. Moins de 3 jours clairs : tous les jours, comme avant.
+    """
     kept = [(f, r) for f, r in pairs if f is not None and r is not None and f >= 0.5]
     if len(kept) < 3:
         return 1.0
-    total_f = sum(f for f, _ in kept)
-    total_r = sum(r for _, r in kept)
-    if total_f <= 0:
+    base = _ratio(kept)
+    if base is None:
         return 1.0
-    return round(min(LEVEL_MAX, max(LEVEL_MIN, total_r / total_f)), 3)
+    clear = [(f, r) for f, r in kept if r >= SHADE_SUNNY * f * base]
+    if len(clear) >= 3:
+        level = _ratio(clear)
+        if level is not None:
+            return round(level, 3)
+    return round(base, 3)
 
 
 def shade_mask(journal: Journal, today: date, level: float) -> tuple[list[float] | None, int]:

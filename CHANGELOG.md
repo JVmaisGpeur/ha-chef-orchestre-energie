@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.14 – 16/12/2026
+
+- **Neige : votre réponse décide toujours en premier.** Les boutons « Panneaux couverts » / « Panneaux dégagés » de la carte l'emportent maintenant quel que soit l'ordre des signes choisi dans Configurer → Sources. Avant, une météo placée devant la réponse décidait seule et les boutons semblaient sans effet.
+- **« Panneaux dégagés » ne cache pas la neige encore annoncée** : la réponse vaut pour la neige déjà tombée ; si la météo annonce encore de la neige, ce sont les autres signes qui décident.
+- **Niveau du soleil appris sur les jours clairs** : le facteur qui corrige la prévision solaire est calculé sur les jours où la production a atteint au moins 60 % de la prévision corrigée (14 derniers jours). Un brouillard de vallée ou des nuages que la météo n'avait pas vus ne font plus baisser la prévision des jours suivants. Avec moins de 3 jours clairs, tous les jours comptent, comme avant.
+
 ## 1.4.13 – 14/12/2026
 
 - **Dernière charge complète avec une seule batterie** : la carte SEE — Énergie montre maintenant la ligne « Charge complète » et son menu (lancer, reporter, puissance) même sans groupe de batteries. Avant, elle n'existait que sur les lignes détaillées des groupes.

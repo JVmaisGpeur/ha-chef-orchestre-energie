@@ -124,6 +124,10 @@ def ground_fell(i: SnowInputs) -> bool:
 def signal(source: str, i: SnowInputs) -> str | None:
     """« yes », « no » ou None (pas de réponse) pour un signe."""
     if source == SRC_ANSWER:
+        # v1.4.14 : « Non, dégagés » vaut pour la neige déjà tombée ; il ne cache pas
+        # la neige encore annoncée (les autres signes en décident alors)
+        if i.answer == "no" and i.snow_coming:
+            return None
         return i.answer if i.answer in ("yes", "no") else None
     if source == SRC_CAMERA:
         if i.camera_white is None:
@@ -230,6 +234,9 @@ class SnowTracker:
         """Met l'état à jour. Retourne (état, premier signe du jour ?)."""
         was_active = self.active
         order = [s for s in order if s in SOURCES] or DEFAULT_ORDER
+        # v1.4.14 : votre réponse passe toujours en premier, quel que soit l'ordre choisi
+        # (avant, une météo placée devant elle décidait seule et les boutons semblaient sans effet)
+        order = [SRC_ANSWER] + [s for s in order if s != SRC_ANSWER]
         verdict, source = None, None
         if was_active and i.production_recovered and not i.snow_coming and not self._answered_recently(i.now):
             # v1.4.4 : panneaux dégagés, quel que soit le signe qui avait parlé (une réponse
