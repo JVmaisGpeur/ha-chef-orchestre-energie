@@ -71,6 +71,7 @@ class Messenger:
         self.orch = orch
         self.hass: HomeAssistant = orch.hass
         self.advice: dict[str, Any] | None = None  # dernier conseil du matin
+        self.received: list[dict] = []
         self.report: dict[str, Any] | None = None  # dernier bilan du mois
         self.drift_sent: dict[str, str] = {}  # appareil → mois de la dernière alerte
         self.drift_found: list[dict[str, Any]] = []
@@ -88,11 +89,17 @@ class Messenger:
     def restore(self, data: dict) -> None:
         m = data.get("messages") or {}
         self.advice = m.get("advice")
+        # v1.5.2 : conseils réellement envoyés, pour les retrouver dans la carte
+        self.received = list(m.get("received") or [])
+        if not self.received and self.advice and self.advice.get("sent"):
+            a = self.advice
+            self.received = [{"at": a.get("at") or a.get("date"), "text": a.get("text"), "ai": bool(a.get("ai"))}]
         self.report = m.get("report")
         self.drift_sent = dict(m.get("drift_sent") or {})
 
     def dump(self) -> dict:
-        return {"messages": {"advice": self.advice, "report": self.report, "drift_sent": self.drift_sent}}
+        return {"messages": {"advice": self.advice, "received": self.received, "report": self.report,
+                             "drift_sent": self.drift_sent}}
 
     def start(self) -> list[Callable[[], None]]:
         hass, cfg = self.hass, self.cfg
@@ -313,7 +320,9 @@ class Messenger:
             self.orch._notify_listeners()
             return None
         text, by_ai = await self.compose("morning", facts.payload(), fixed, self.anonymizer([]))
-        self.advice = {"date": now.date().isoformat(), "text": text, "ai": by_ai, "sent": True, "useful": useful}
+        self.advice = {"date": now.date().isoformat(), "at": now.isoformat(timespec="minutes"), "text": text,
+                       "ai": by_ai, "sent": True, "useful": useful}
+        self.received = ([{"at": self.advice["at"], "text": text, "ai": by_ai}] + self.received)[: M.RECEIVED_MAX]
         await self.deliver("morning", await self._title("advice_title"), text)
         self.orch._save()
         self.orch._notify_listeners()

@@ -575,7 +575,17 @@ async def test_v150_sans_sms_ni_ia(hass: HomeAssistant) -> None:
     assert appels[0][2]["message"] == "Little sun: 0.5 kWh expected." and appels[0][2]["title"] == "SEE – advice of the day"
     ents = _entites(hass, entry)
     conseil = next(e for u, e in ents.items() if u.endswith("_daily_advice"))
-    assert hass.states.get(conseil).attributes["by_ai"] is False
+    attrs = hass.states.get(conseil).attributes
+    assert attrs["by_ai"] is False and attrs["sent"] is True and attrs["sent_at"]
+    # v1.5.2 : le conseil envoyé reste dans la liste « Conseils reçus », même remplacé par un jour sans rien à faire
+    assert [r["text"] for r in attrs["received"]] == ["Little sun: 0.5 kWh expected."]
+    with patch.object(type(orch.messenger), "morning_facts", lambda self, now: M.MorningFacts(solar_kwh=0.4, soc=40)):
+        assert await orch.messenger.async_morning() is None
+    await hass.async_block_till_done()
+    attrs = hass.states.get(conseil).attributes
+    assert attrs["sent"] is False and attrs["sent_at"] is None
+    assert [r["text"] for r in attrs["received"]] == ["Little sun: 0.5 kWh expected."]
+    assert orch.messenger.dump()["messages"]["received"][0]["text"] == "Little sun: 0.5 kWh expected."
     assert any(u.endswith("_monthly_report") for u in ents)
     await _decharger(hass, entry)
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)

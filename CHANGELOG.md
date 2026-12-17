@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2 – 17/12/2026
+
+- **Conseils reçus dans la carte** : les 7 derniers conseils du jour envoyés en notification restent consultables dans la carte (bouton « Conseils reçus », avec date et heure), même quand le conseil d'un jour suivant est calculé sans être envoyé. Sous le conseil du jour, la carte indique s'il a été envoyé et à quelle heure, ou pourquoi il ne l'a pas été. Nouveaux attributs `sent_at` et `received` du capteur « Conseil du jour ».
+
 ## 1.5.1 – 17/12/2026
 
 - **Journal plus lisible** : quand l'IA ne répond pas, l'avertissement tient sur une ligne et donne la cause (« quota de l'IA dépassé », « accès refusé », « délai dépassé »…) au lieu de recopier toute la réponse d'erreur du fournisseur. Le détail complet reste visible en mode débogage. Le texte fixe part toujours à la place.

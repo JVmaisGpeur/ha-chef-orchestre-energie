@@ -9,16 +9,16 @@
  *   show_settings: true    # réglages rapides
  *   show_days: true        # plan du jour et plan du lendemain (v1.4.0)
  */
-const CARD_VERSION = "1.5.1";
+const CARD_VERSION = "1.5.2";
 const DOMAIN = "chef_orchestre_energie";
 
-const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "ev", "gain", "savings", "days", "chart", "modes", "settings", "advice", "report", "drift"];
+const HELP_KEYS = ["plan", "nightActive", "nightKept", "redDay", "efficiency", "wear", "confidence", "excluded", "margin", "shade", "level", "snow", "zones", "evening", "ev", "gain", "savings", "days", "chart", "modes", "settings", "advice", "received", "report", "drift"];
 
 const I18N = {
   fr: {
     title: "SEE",
     auto: "Pilotage automatique",
-    advice: "Conseil du jour", report: "Bilan du mois", reportNone: "Pas encore de bilan : il arrive le 1er du mois.", drift: "Appareils qui dérivent",
+    advice: "Conseil du jour", adviceSent: "envoyé à {h}", adviceNotSent: "non envoyé : rien d'utile à faire aujourd'hui", received: "Conseils reçus", receivedNone: "Aucun conseil reçu pour l'instant.", report: "Bilan du mois", reportNone: "Pas encore de bilan : il arrive le 1er du mois.", drift: "Appareils qui dérivent",
     toCharge: "À charger", target: "SOC cible", start: "Début", gain: "Gain prévu", savings: "Économies du mois",
     next48: "48 prochaines heures", soc: "SOC simulé", price: "Prix", offPeak: "Heures creuses", gridCharge: "Charge réseau",
     modes: "Modes prévus", settings: "Réglages rapides", profile: "Prudence", threshold: "Seuil de rentabilité",
@@ -93,6 +93,7 @@ const I18N = {
       modes: "Le mode que SEE donnera aux batteries à chaque moment : arrêt, charge réseau, couplage intelligent (la batterie alimente la maison) ou réserve (elle stocke seulement le solaire).",
       settings: "Prudence : marge ajoutée au besoin de demain. Seuil : gain minimal par kWh pour charger la nuit. Début de journée : où commencent les cases du plan.",
       advice: "Calculé par SEE à partir des prévisions de soleil, de prix et du plan ; rédigé par l'assistant IA choisi, ou par un texte fixe sans IA. L'IA ne reçoit que des chiffres anonymes.",
+      received: "Les 7 derniers conseils envoyés en notification, avec leur date et leur heure, pour les relire après avoir fermé la notification. Un conseil calculé mais non envoyé (rien d'utile à faire) n'y figure pas.",
       report: "Ce que l'électricité a coûté, d'où elle est venue, ce que la batterie a fait économiser, comparé au même mois de l'an dernier, et le comparatif d'offres de Tarifs.",
       drift: "Un appareil consomme nettement plus que d'habitude à la même saison (au moins 20 % et 5 kWh sur 30 jours). Les causes proposées sont des pistes, pas un diagnostic.",
     },
@@ -100,7 +101,7 @@ const I18N = {
   en: {
     title: "SEE",
     auto: "Automatic control",
-    advice: "Advice of the day", report: "Monthly report", reportNone: "No report yet: it comes on the 1st of the month.", drift: "Drifting devices",
+    advice: "Advice of the day", adviceSent: "sent at {h}", adviceNotSent: "not sent: nothing useful to do today", received: "Advice received", receivedNone: "No advice received yet.", report: "Monthly report", reportNone: "No report yet: it comes on the 1st of the month.", drift: "Drifting devices",
     toCharge: "To charge", target: "Target SOC", start: "Start", gain: "Forecast gain", savings: "Savings this month",
     next48: "Next 48 hours", soc: "Simulated SOC", price: "Price", offPeak: "Off-peak hours", gridCharge: "Grid charge",
     modes: "Planned modes", settings: "Quick settings", profile: "Caution", threshold: "Profitability threshold",
@@ -175,6 +176,7 @@ const I18N = {
       modes: "The mode SEE gives the batteries at each moment: off, grid charge, smart matching (the battery powers the house) or reserve (it only stores solar).",
       settings: "Caution: margin added to tomorrow's need. Threshold: minimum gain per kWh to charge at night. Day start: where the plan's days begin.",
       advice: "Computed by SEE from the sun and price forecasts and the plan; written by the chosen AI assistant, or as a fixed text without AI. The AI only receives anonymous figures.",
+      received: "The last 7 pieces of advice sent as notifications, with their date and time, to read them again after closing the notification. Advice computed but not sent (nothing useful to do) is not listed.",
       report: "What electricity cost, where it came from, what the battery saved, compared with the same month last year, and the Tarifs offer comparison.",
       drift: "A device uses clearly more than usual for the season (at least 20 % and 5 kWh over 30 days). The causes given are leads, not a diagnosis.",
     },
@@ -809,8 +811,27 @@ class ChefOrchestreCard extends HTMLElement {
     const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     const aa = adv?.attributes || {};
     let out = "";
+    const loc = this._hass.locale?.language || this._lang;
+    const when = (v, withDay) => {
+      const d = v ? new Date(v) : null;
+      if (!d || isNaN(d)) return v || "";
+      if (String(v).length <= 10) return d.toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" });
+      return withDay
+        ? d.toLocaleString(loc, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+        : d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
+    };
     if (aa.text && aa.date === iso) {
-      out += `<div class="note ok advice"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon><span><b>${esc(t.advice)}</b> · ${esc(aa.text)}${ib("advice")}</span></div>${hp("advice")}`;
+      const status = aa.sent ? t.adviceSent.replace("{h}", when(aa.sent_at, false)) : t.adviceNotSent;
+      out += `<div class="note ok advice"><ha-icon icon="mdi:lightbulb-on-outline"></ha-icon><span><b>${esc(t.advice)}</b> · ${esc(aa.text)}${ib("advice")}<br><small class="muted">${esc(status)}</small></span></div>${hp("advice")}`;
+    }
+    const received = Array.isArray(aa.received) ? aa.received : [];
+    if (adv) {
+      const open = !!this._receivedOpen;
+      out += `<button class="rlink" id="received" aria-expanded="${open}"><ha-icon icon="mdi:bell-outline"></ha-icon><span>${esc(t.received)} (${received.length})</span><ha-icon icon="${open ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon></button>`;
+      if (open) {
+        const items = received.map((r) => `<b>${esc(when(r.at, true))}</b> · ${esc(r.text || "")}`).join("<br>");
+        out += `<div class="note advice"><span>${items || esc(t.receivedNone)}${ib("received")}</span></div>${hp("received")}`;
+      }
     }
     if (rep) {
       const ra = rep.attributes || {};
@@ -829,6 +850,11 @@ class ChefOrchestreCard extends HTMLElement {
 
   _wire(steps) {
     const root = this.shadowRoot;
+    root.getElementById("received")?.addEventListener("click", () => {
+      this._receivedOpen = !this._receivedOpen;
+      this._sig = null;
+      this._render();
+    });
     root.getElementById("report")?.addEventListener("click", () => {
       this._reportOpen = !this._reportOpen;
       this._sig = null;
@@ -1038,6 +1064,7 @@ const STYLE = `
   .help.show { display: block; }
   .rlink { display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--primary-color); font: inherit; font-size: .88em; cursor: pointer; padding: 2px 4px; }
   .note.report span, .note.advice span { line-height: 1.4; }
+  .muted { color: var(--secondary-text-color); }
   .note { display: flex; gap: 8px; align-items: center; font-size: .88em; padding: 7px 10px; border-radius: 10px; background: var(--c-panel); }
   .note.ok { background: color-mix(in srgb, var(--c-teal) 14%, transparent); }
   .note ha-icon { flex: none; color: var(--c-muted); }

@@ -19,6 +19,7 @@ import re
 import unicodedata
 from typing import Any
 
+RECEIVED_MAX = 7  # conseils envoyés gardés pour la carte
 SMS_MAX = 300
 DRIFT_PCT = 0.20  # +20 % …
 DRIFT_KWH = 5.0  # … et +5 kWh sur 30 jours

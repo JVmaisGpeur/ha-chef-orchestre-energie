@@ -245,7 +245,10 @@ class ChefSensor(ChefEntity, SensorEntity):
         if key == "daily_advice":
             a = self.orch.messenger.advice or {}
             return {"text": a.get("text"), "date": a.get("date"), "by_ai": bool(a.get("ai")),
-                    "sent": bool(a.get("sent")), "useful": a.get("useful")}
+                    "sent": bool(a.get("sent")), "sent_at": a.get("at") if a.get("sent") else None,
+                    "useful": a.get("useful"),
+                    "received": [{"at": r.get("at"), "text": r.get("text"), "by_ai": bool(r.get("ai"))}
+                                 for r in self.orch.messenger.received]}
         if key == "monthly_report":
             r = self.orch.messenger.report or {}
             return {"text": r.get("text"), "short": r.get("short"), "by_ai": bool(r.get("ai")),
