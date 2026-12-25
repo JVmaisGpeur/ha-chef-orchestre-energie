@@ -352,3 +352,14 @@ def test_contrat_garde_tant_que_la_puissance_souscrite_n_est_pas_lue(sc):
     p.subscribed_kva = 6
     run(p._async_sync_peak())
     assert p.hass.calls == [] and p.peak_state == "on"
+
+
+def test_retour_note_apres_une_charge_commencee(sc):
+    o = see(sc)
+    run(o.async_force_charge(80))
+    assert o.force_return is False
+    run(o._async_end_force("battery", None))
+    assert o.force_return is True
+    p = see(sc)
+    p._storage_restore(o._storage_dump())
+    assert p.force_return is True

@@ -792,13 +792,18 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
     hass.states.async_set("number.routeur_test_force_opening", "50", {"min": 5, "max": 100})
 
     # Température et niveau atteints : tout revient comme avant
+    hass.states.async_set(
+        "select.batterie_test_operating_mode", "grid_charge",
+        {"options": ["smart", "smart_charge", "grid_charge", "manual", "off"]})
     hass.states.async_set("sensor.routeur_test_water_temperature", "50", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.batterie_test_electric_level", "80", {"unit_of_measurement": "%"})
     await orch._control_tick()
     await hass.async_block_till_done()
     assert ecrit("number.routeur_test_force_opening") == [50, 100]
     assert not orch.forces and routeur[-1].data["mode"] == "off"  # batteries d'abord, gestion automatique
-    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1500  # puissance maximale voulue
+    # Sans prévision ni tarif : la charge ne continue pas toute seule, la puissance voulue revient
+    assert modes[-1].data["option"] == "smart" and not orch.force_return
+    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1500
     assert orch.force_last["water"]["reason"] == "done"
 
     await hass.services.async_call(DOMAIN, "set_card_devices", {"devices": ["sensor.puissance_tableau"]}, blocking=True)

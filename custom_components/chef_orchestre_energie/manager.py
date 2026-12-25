@@ -1555,9 +1555,11 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         if not self.battery_piloted or plan is None or not self.sources_ok:
             return
         force = self.battery_forced  # v1.6.0 : « Charger la batterie », prioritaire
-        if plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED) and force is None:
+        blind = plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED)
+        if blind and force is None and not self.force_return:
             return  # aucune commande : la batterie garde son dernier mode
-        mode = plan.mode_at(now)
+        # Charge demandée finie sans plan : pas de recharge réseau qui continue toute seule
+        mode = MODE_SMART if blind and force is None else plan.mode_at(now)
         if self.fc_action == ACTION_NOW or force is not None:
             mode = MODE_GRID_CHARGE  # charge complète demandée tout de suite (N3)
         if mode is None:
@@ -1606,6 +1608,8 @@ class Orchestrator(StorageMixin, PrecisionMixin):
                 await self.hass.services.async_call(
                     "select", "select_option", {"entity_id": select_id, "option": mode}, blocking=True
                 )
+        if force is None:
+            self.force_return = False
         await self._async_apply_soc(plan, now)
         await self._async_write_ceilings(now)
         await self._async_declare(True, now)

@@ -59,6 +59,7 @@ class StorageMixin:
         self.forces: dict[str, Force] = {}
         self.force_state: dict[str, str] = {}
         self.force_last: dict[str, dict[str, Any]] = {}  # dernière fin, pour la carte
+        self.force_return = False  # charge demandée finie : mode et puissance à rendre, même sans plan
         self._force_notes: list[tuple[str, str]] = []  # (genre, raison) à annoncer
         self.card_devices: list[str] = []
         self.level_hold = False  # niveau maximum atteint : charge arrêtée
@@ -77,6 +78,7 @@ class StorageMixin:
                 self.forces[force.kind] = force
         self.card_devices = [d for d in data.get("card_devices") or [] if isinstance(d, str)][:CARD_DEVICES_MAX]
         self.peak_written = data.get("peak_written")
+        self.force_return = bool(data.get("force_return"))
         self.opening_memo = {k: dict(v) for k, v in (data.get("opening_memo") or {}).items() if isinstance(v, dict)}
 
     def _storage_dump(self) -> dict:
@@ -85,6 +87,7 @@ class StorageMixin:
             "forces": [f.dump() for f in self.forces.values()],
             "card_devices": self.card_devices,
             "peak_written": self.peak_written,
+            "force_return": self.force_return,
             "opening_memo": self.opening_memo,
         }
 
@@ -426,6 +429,8 @@ class StorageMixin:
             self._force_notes.append((kind, reason))
         if kind == WATER and force.device:
             await self._async_restore_opening(force.device)
+        if kind == BATTERY and force.started is not None:
+            self.force_return = True
         self._save()
 
     async def _async_notify_forces(self) -> None:
