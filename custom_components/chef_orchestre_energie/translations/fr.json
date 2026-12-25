@@ -60,7 +60,7 @@
       },
       "measure": {
         "title": "Mesure de puissance",
-        "description": "Facultatif : un capteur qui mesure la puissance appelée au tableau (par exemple Shelly Pro 3EM, phase de la batterie). Il alimente la jauge de la carte.",
+        "description": "Facultatif : un capteur qui mesure la puissance appelée au tableau (par exemple Shelly Pro 3EM, phase de la batterie). Il sert à suivre la limite du contrat.",
         "data": {
           "power_sensor": "Puissance au tableau"
         }
@@ -149,8 +149,6 @@
         "title": "Puissance",
         "data": {
           "power_sensor": "Puissance au tableau",
-          "gauge_warn": "Jauge orange à partir de",
-          "gauge_crit": "Jauge rouge à partir de",
           "subscribed_kva": "Puissance souscrite (seulement si absente de Tarifs Électricité)",
           "three_phase": "Installation triphasée",
           "margin": "Marge sous la puissance souscrite"
@@ -159,9 +157,7 @@
           "subscribed_kva": "Lue dans ha-tarifs-electricite quand elle y est renseignée.",
           "three_phase": "La limite devient puissance souscrite ÷ 3 sur la phase de la batterie ; le capteur réseau doit mesurer cette phase.",
           "margin": "10 % minimum : la régulation peut dépasser la limite 2 à 5 s au démarrage d'un gros appareil.",
-          "power_sensor": "Capteur de puissance appelée (ex. Shelly Pro 3EM). Alimente la jauge de la carte.",
-          "gauge_warn": "En % de la puissance souscrite (80 % par défaut).",
-          "gauge_crit": "En % de la puissance souscrite (95 % par défaut)."
+          "power_sensor": "Capteur de puissance appelée (ex. Shelly Pro 3EM). Sert à suivre la limite du contrat."
         }
       },
       "consumption": {
@@ -338,8 +334,7 @@
     "error": {
       "tariff_version": "ha-tarifs-electricite {tariff_min} ou plus récente est nécessaire.",
       "battery_version": "ha-zendure-solarflow-local {battery_min} ou plus récente est nécessaire.",
-      "no_solar_selected": "Choisissez au moins une prévision solaire.",
-      "gauge_order": "Le seuil critique doit être plus haut que le seuil d'alerte."
+      "no_solar_selected": "Choisissez au moins une prévision solaire."
     },
     "abort": {
       "no_router": "Aucun routeur dans ha-routeur-f1atb. Ajoutez vos routeurs dans cette intégration, puis revenez ici."
@@ -792,6 +787,10 @@
     "router_energy_counted": {
       "title": "Énergie du chauffe-eau comptée dans le besoin",
       "description": "SEE ne peut pas lire l'énergie envoyée à ces chauffe-eau : {routers}. Leur énergie reste donc dans le besoin des heures pleines que les batteries doivent couvrir, ce qui peut faire charger trop. Vérifiez que ha-routeur-f1atb fournit le capteur « Énergie routée totale », puis ouvrez Configurer → Gros consommateurs."
+    },
+    "removed_service": {
+      "title": "Scripts ou automatisations à supprimer",
+      "description": "SEE n'a plus ce service depuis la version 1.6.0 : {services}. Ils l'appellent encore et ne fonctionnent plus : {users}. Supprimez-les, ou retirez cette action, dans Paramètres → Automatisations et scènes. SEE ne modifie jamais vos scripts ni vos automatisations ; ce message disparaît seul dans le quart d'heure qui suit. La réserve et « Charger la batterie », dans la carte Énergie, remplacent cette fonction."
     }
   },
   "exceptions": {

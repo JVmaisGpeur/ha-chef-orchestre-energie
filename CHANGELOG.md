@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.1 – 25/12/2026
+
+Nettoyage automatique : une mise à jour ou une suppression ne laisse plus rien d'inutile.
+
+- **Scripts et automatisations à supprimer** : ceux qui appellent encore le service `plan_usage`, retiré en 1.6.0 (« Je cuisine »), sont nommés dans Réparations. SEE ne les modifie jamais ; une fois supprimés, le message part seul dans le quart d'heure.
+- **Réglages inutiles retirés** : les seuils orange et rouge de l'ancienne jauge ne sont plus demandés dans Configurer → Puissance, puisque la nouvelle carte n'a plus de jauge ; l'ancienne valeur de départ de la réserve est effacée des options après avoir été reprise. Vos autres réglages et l'apprentissage sont gardés.
+- **À la suppression de SEE**, ses données enregistrées et ses messages dans Réparations sont effacés avec ses entités.
+- **Retiré** : les attributs `gauge_warn` et `gauge_crit` du capteur de puissance au tableau.
+
 ## 1.6.0 – 25/12/2026
 
 Nouvelle carte Énergie, réserve choisie, et deux boutons pour charger la batterie ou chauffer l'eau quand vous le voulez.

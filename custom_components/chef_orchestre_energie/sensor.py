@@ -346,8 +346,6 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "percent": None if not limit or p is None else round(p / limit * 100, 1),
                 "power_entity": self.orch.cfg.get("power_sensor"),
                 "loads": self.orch.running_loads(),
-                "gauge_warn": self.orch.cfg.get("gauge_warn", 80),
-                "gauge_crit": self.orch.cfg.get("gauge_crit", 95),
             }
         if key == "measured_efficiency":
             o = self.orch

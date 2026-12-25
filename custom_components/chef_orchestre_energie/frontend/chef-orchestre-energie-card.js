@@ -8,7 +8,7 @@
  *
  * Les anciennes options (show_tariff, gauge_warn…) sont acceptées et sans effet.
  */
-const ENERGY_CARD_VERSION = "1.6.0";
+const ENERGY_CARD_VERSION = "1.6.1";
 const SEE = "chef_orchestre_energie";
 const ZEN = "zendure_local";
 const ROU = "f1atb_routeur";

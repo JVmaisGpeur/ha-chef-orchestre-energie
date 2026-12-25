@@ -37,7 +37,7 @@ SEE lit ces données par les contrats d'interface publiés dans chaque README, e
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) | ≥ 1.3.0 | Batterie ou Groupe de batteries à piloter |
 | Une prévision solaire | – | Forecast.Solar, Open-Meteo Solar Forecast ou Solcast |
 | Le tableau Énergie de Home Assistant (recommandé) | – | La consommation de la maison y est apprise sans rien saisir |
-| Un capteur de puissance au tableau (facultatif) | – | Par exemple Shelly Pro 3EM, pour la jauge de la carte Énergie et le déverrouillage du routeur |
+| Un capteur de puissance au tableau (facultatif) | – | Par exemple Shelly Pro 3EM, pour suivre la limite du contrat et déverrouiller le routeur |
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) ≥ 1.6.0 (facultatif) | – | Plafonds de charge/décharge, puissance à ne pas couvrir, calibration : consommateurs exclus et routeur |
 | ha-zendure-solarflow-local ≥ 1.8.0, puis ≥ 1.9.0 (facultatif) | – | Limite du contrat protégée par les batteries ; puissances minimales |
 | [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb) ≥ 1.1.0 (facultatif) | – | Routeur solaire F1ATB à piloter |
@@ -61,7 +61,7 @@ L'assistant détecte seul les autres intégrations et ne redemande rien de ce qu
 5. **Mesure de puissance** : capteur de puissance au tableau, facultatif ;
 6. **Récapitulatif**, avec l'activation du pilotage.
 
-La consommation de la maison est lue dans le tableau Énergie de Home Assistant. Tout se modifie ensuite dans **Configurer** : économie, puissance (capteur, seuils de la jauge, marge, triphasé), gros consommateurs, sources, consommation (réglage manuel si vous n'utilisez pas le tableau Énergie), notifications, avancé.
+La consommation de la maison est lue dans le tableau Énergie de Home Assistant. Tout se modifie ensuite dans **Configurer** : économie, puissance (capteur, marge, triphasé), gros consommateurs, sources, consommation (réglage manuel si vous n'utilisez pas le tableau Énergie), notifications, avancé.
 
 ## Comment il décide
 
@@ -279,6 +279,11 @@ data:
 ## Choisir ce qui est piloté
 
 L'interrupteur général « Pilotage automatique » arrête tout. Sous lui, « Pilotage des batteries » et un « Pilotage du routeur » par routeur permettent de laisser une partie en autonome ; rallumé, l'interrupteur général retrouve ces choix.
+
+## Mise à jour et suppression
+
+- **À la mise à jour**, SEE retire seul ses réglages devenus inutiles ; vos réglages et ce qu'il a appris sont gardés. Si un script ou une automatisation appelle un service qui n'existe plus, Réparations le nomme : à vous de le supprimer, SEE ne modifie jamais ce que vous avez créé. Le message part seul ensuite.
+- **À la suppression** (Paramètres → Appareils et services → SEE → ⋮ → Supprimer), les batteries et le routeur retrouvent leur gestion, puis les entités, les données enregistrées et les messages de SEE sont effacés. Désinstallez ensuite l'intégration dans HACS, et retirez ses cartes de vos tableaux de bord.
 
 ## Diagnostics
 

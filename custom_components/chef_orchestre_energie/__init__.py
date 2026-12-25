@@ -12,6 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
 from .const import (
@@ -33,7 +34,10 @@ from .const import (
     SERVICE_SNOW_ANSWER,
     SERVICE_SEND_MESSAGE,
     MESSAGE_TYPES,
+    OBSOLETE_OPTIONS,
+    STORE_VERSION,
 )
+from .cleanup import async_delete_issues, async_watch_removed_services, without_obsolete
 from .forcing import KINDS, WATER_MAX_C, WATER_MIN_C
 from .manager import Orchestrator
 
@@ -220,6 +224,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChefConfigEntry) -> bool
     entry.runtime_data = orch
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await orch.async_start()
+    if any(key in OBSOLETE_OPTIONS for key in (*entry.data, *entry.options)):
+        # v1.6.1 : la réserve de départ est d'abord mémorisée par SEE, puis l'option est retirée
+        await orch.async_save_now()
+        hass.config_entries.async_update_entry(
+            entry, data=without_obsolete(entry.data), options=without_obsolete(entry.options)
+        )
+    async_watch_removed_services(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -229,6 +240,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ChefConfigEntry) -> boo
     if ok:
         await entry.runtime_data.async_stop()
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """v1.6.1 : intégration supprimée, ses données et ses messages dans Réparations partent aussi."""
+    await Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
+    async_delete_issues(hass, entry)
 
 
 async def _async_reload(hass: HomeAssistant, entry: ChefConfigEntry) -> None:

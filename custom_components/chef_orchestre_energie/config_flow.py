@@ -54,8 +54,6 @@ from .const import (
     ROUTER_KEYS,
     ROUTER_PRIORITIES,
     ROUTER_USAGES,
-    CONF_GAUGE_CRIT,
-    CONF_GAUGE_WARN,
     CONF_GAIN_THRESHOLD,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
@@ -305,19 +303,11 @@ def _power_schema(cur: dict) -> vol.Schema:
     return vol.Schema(
         {
             _opt(CONF_POWER_SENSOR, cur): POWER_SENSOR,
-            vol.Required(CONF_GAUGE_WARN, default=cur.get(CONF_GAUGE_WARN, DEFAULTS[CONF_GAUGE_WARN])): _num(50, 100, 1, "%"),
-            vol.Required(CONF_GAUGE_CRIT, default=cur.get(CONF_GAUGE_CRIT, DEFAULTS[CONF_GAUGE_CRIT])): _num(50, 100, 1, "%"),
             _opt(CONF_SUBSCRIBED_KVA, cur): _num(1, 36, 1, "kVA"),
             vol.Required(CONF_THREE_PHASE, default=cur.get(CONF_THREE_PHASE, False)): selector.BooleanSelector(),
             vol.Required(CONF_MARGIN, default=cur.get(CONF_MARGIN, DEFAULTS[CONF_MARGIN])): _num(MIN_MARGIN, 50, 1, "%"),
         }
     )
-
-
-def _gauge_errors(user_input: dict) -> dict[str, str]:
-    if user_input.get(CONF_GAUGE_WARN, 0) >= user_input.get(CONF_GAUGE_CRIT, 100):
-        return {CONF_GAUGE_CRIT: "gauge_order"}
-    return {}
 
 
 def _load_schema(cur: dict, with_more: bool = False) -> vol.Schema:
@@ -678,14 +668,9 @@ class ChefOptionsFlow(OptionsFlow):
         return self.async_show_form(step_id="economy", data_schema=_economy_schema(cur))
 
     async def async_step_power(self, user_input=None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _gauge_errors(user_input)
-            if not errors:
-                return self._save(_clean(user_input, (CONF_SUBSCRIBED_KVA, CONF_POWER_SENSOR)))
-        return self.async_show_form(
-            step_id="power", data_schema=_power_schema(user_input or self._cur), errors=errors
-        )
+            return self._save(_clean(user_input, (CONF_SUBSCRIBED_KVA, CONF_POWER_SENSOR)))
+        return self.async_show_form(step_id="power", data_schema=_power_schema(self._cur))
 
     async def async_step_consumption(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:

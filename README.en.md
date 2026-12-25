@@ -37,7 +37,7 @@ SEE reads this data through the interface contracts published in each README, an
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) | ≥ 1.3.0 | Battery or battery Group to drive |
 | A solar forecast | – | Forecast.Solar, Open-Meteo Solar Forecast or Solcast |
 | The Home Assistant Energy dashboard (recommended) | – | The house consumption is learned from it with nothing to enter |
-| A panel power sensor (optional) | – | For example Shelly Pro 3EM, for the Energy card gauge and router unlocking |
+| A panel power sensor (optional) | – | For example Shelly Pro 3EM, to follow the contract limit and unlock the router |
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) ≥ 1.6.0 (optional) | – | Charge/discharge ceilings, power not to cover, calibration: excluded loads and router |
 | [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb) ≥ 1.1.0 (optional) | – | F1ATB solar router to drive |
 
@@ -60,7 +60,7 @@ The setup detects the other integrations by itself and never asks again for what
 5. **Power measurement**: optional panel power sensor;
 6. **Summary**, with control activation.
 
-The house consumption is read from the Home Assistant Energy dashboard. Everything can be changed later in **Configure**: economics, power (sensor, gauge thresholds, margin, three-phase), large loads, sources, consumption (manual setting if you do not use the Energy dashboard), notifications, advanced.
+The house consumption is read from the Home Assistant Energy dashboard. Everything can be changed later in **Configure**: economics, power (sensor, margin, three-phase), large loads, sources, consumption (manual setting if you do not use the Energy dashboard), notifications, advanced.
 
 ## How it decides
 
@@ -237,6 +237,11 @@ data:
 ## Choosing what is driven
 
 The main "Automatic control" switch stops everything. Below it, "Battery control" and one "Router control" per router let you leave a part autonomous; turned back on, the main switch restores those choices.
+
+## Update and removal
+
+- **On update**, SEE removes by itself its settings that have become useless; your settings and what it has learnt are kept. If a script or automation calls a service that no longer exists, Repairs names it: deleting it is up to you, SEE never changes what you created. The message then goes away by itself.
+- **On removal** (Settings → Devices & services → SEE → ⋮ → Delete), the batteries and the router get their own management back, then SEE's entities, stored data and messages are erased. Then uninstall the integration in HACS and remove its cards from your dashboards.
 
 ## Notifications
 

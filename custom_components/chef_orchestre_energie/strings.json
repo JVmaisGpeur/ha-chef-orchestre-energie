@@ -60,7 +60,7 @@
       },
       "measure": {
         "title": "Power measurement",
-        "description": "Optional: a sensor measuring the power drawn at the main panel (for example Shelly Pro 3EM, battery phase). It feeds the card gauge.",
+        "description": "Optional: a sensor measuring the power drawn at the main panel (for example Shelly Pro 3EM, battery phase). It is used to follow the contract limit.",
         "data": {
           "power_sensor": "Panel power"
         }
@@ -149,8 +149,6 @@
         "title": "Power",
         "data": {
           "power_sensor": "Panel power",
-          "gauge_warn": "Gauge turns orange from",
-          "gauge_crit": "Gauge turns red from",
           "subscribed_kva": "Subscribed power (only if missing from Electricity Tariffs)",
           "three_phase": "Three-phase installation",
           "margin": "Margin under the subscribed power"
@@ -159,9 +157,7 @@
           "subscribed_kva": "Read from ha-tarifs-electricite when it is set there.",
           "three_phase": "The limit becomes subscribed power ÷ 3 on the battery's phase; the grid sensor must measure that phase.",
           "margin": "10 % minimum: the regulation can exceed the limit for 2 to 5 s when a large appliance starts.",
-          "power_sensor": "Power drawn sensor (e.g. Shelly Pro 3EM). Feeds the card gauge.",
-          "gauge_warn": "As % of the subscribed power (80 % by default).",
-          "gauge_crit": "As % of the subscribed power (95 % by default)."
+          "power_sensor": "Power drawn sensor (e.g. Shelly Pro 3EM). Used to follow the contract limit."
         }
       },
       "consumption": {
@@ -338,8 +334,7 @@
     "error": {
       "tariff_version": "ha-tarifs-electricite {tariff_min} or newer is required.",
       "battery_version": "ha-zendure-solarflow-local {battery_min} or newer is required.",
-      "no_solar_selected": "Select at least one solar forecast.",
-      "gauge_order": "The critical threshold must be higher than the warning threshold."
+      "no_solar_selected": "Select at least one solar forecast."
     },
     "abort": {
       "no_router": "No router in ha-routeur-f1atb. Add your routers in that integration, then come back here."
@@ -792,6 +787,10 @@
     "router_energy_counted": {
       "title": "Water heater energy counted in the need",
       "description": "SEE cannot read the energy routed to these water heaters: {routers}. Their energy therefore stays in the peak-hour need the batteries must cover, which can make SEE charge too much. Check that ha-routeur-f1atb exposes the « Routed energy total » sensor, then open Configure → Large loads."
+    },
+    "removed_service": {
+      "title": "Scripts or automations to delete",
+      "description": "SEE no longer has this service since version 1.6.0: {services}. These still call it and no longer work: {users}. Delete them, or remove that action, in Settings → Automations & scenes. SEE never changes your scripts or automations; this message goes away by itself within fifteen minutes. The reserve and “Charge the battery”, in the Energy card, replace this feature."
     }
   },
   "exceptions": {

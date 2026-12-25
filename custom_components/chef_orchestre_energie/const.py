@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -130,12 +130,9 @@ CONF_SOLAR_CORRECTION = "solar_correction"
 CONF_TEMPO_ASSUMPTION = "tempo_assumption"
 CONF_FINISH_ADVANCE = "finish_advance"  # min
 CONF_LOADS = "loads"
-CONF_RESERVE_SOC = "reserve_soc"  # % : valeur de départ de la réserve (v1.6.0)
 CONF_NIGHT_ON_BATTERY = "night_on_battery"  # P1 (v1.4.0) : nuit sur batterie quand le soleil suffit
 CONF_NIGHT_RESERVE = "night_reserve"  # kWh gardés en plus du besoin des prochaines heures pleines
 CONF_POWER_SENSOR = "power_sensor"  # puissance au tableau (E4)
-CONF_GAUGE_WARN = "gauge_warn"
-CONF_GAUGE_CRIT = "gauge_crit"
 CONF_AUTO_START = "auto_start"  # pilotage activé à la fin de l'assistant
 # v1.3.0
 CONF_ROUTERS = "routers"  # [{device_id, name, usage}]
@@ -169,6 +166,13 @@ CONF_MORNING_USEFUL = "morning_only_useful"
 CONF_MONTHLY = "monthly_report"
 CONF_DRIFT = "drift_alerts"
 CONF_SMS_ENTITY = "sms_entity"
+
+# v1.6.1 : nettoyage. Options des versions d'avant, retirées de l'entrée à la mise à jour
+OLD_RESERVE_SOC = "reserve_soc"  # % : valeur de départ de la réserve, si SEE n'en a pas mémorisé
+OBSOLETE_OPTIONS = (OLD_RESERVE_SOC, "gauge_warn", "gauge_crit")
+DEFAULT_RESERVE_SOC = 50
+# Services retirés : les scripts et automatisations qui les appellent sont nommés dans Réparations
+REMOVED_SERVICES = ("plan_usage",)
 
 # Gros consommateurs
 LOAD_NAME = "name"
@@ -206,11 +210,8 @@ DEFAULTS = {
     CONF_SOLAR_CORRECTION: True,
     CONF_TEMPO_ASSUMPTION: "blanc",
     CONF_FINISH_ADVANCE: 30,
-    CONF_RESERVE_SOC: 50,
     CONF_NIGHT_ON_BATTERY: True,
     CONF_NIGHT_RESERVE: 2.0,
-    CONF_GAUGE_WARN: 80,
-    CONF_GAUGE_CRIT: 95,
     CONF_AUTO_START: True,
     CONF_ROUTER_PRIORITY: "battery_first",
     CONF_SUMMER_SOC: 90,

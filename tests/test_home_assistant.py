@@ -812,3 +812,91 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
     hass.states.async_set("number.batterie_test_peak_limit", "8500", {"max": 12000, "measured_on": "total"})
     await _decharger(hass, entry)
     assert ecrit("number.batterie_test_peak_limit")[-1] == 0
+
+
+async def test_v161_mise_a_jour_depuis_la_160(hass: HomeAssistant, hass_storage) -> None:
+    """v1.6.1 : options inutiles retirées, sans perdre la réserve ni toucher aux autres réglages."""
+    _environnement(hass)
+    entry = await _assistant(hass)
+    cle = f"{DOMAIN}.{entry.entry_id}"
+    avant = _entites(hass, entry)
+    for memorisee, attendue in ((None, 35), (60, 60)):
+        await _decharger(hass, entry)
+        # Tel que la 1.6.0 l'a laissé ; sans valeur mémorisée, l'option donne la réserve
+        if memorisee is None:
+            hass_storage[cle]["data"].pop("reserve_soc")
+        else:
+            hass_storage[cle]["data"]["reserve_soc"] = memorisee
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, "margin": 15, "reserve_soc": 35, "gauge_warn": 80, "gauge_crit": 95})
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.runtime_data.reserve_soc == attendue
+        assert hass_storage[cle]["data"]["reserve_soc"] == attendue
+        assert not {"reserve_soc", "gauge_warn", "gauge_crit"} & {*entry.data, *entry.options}
+        assert entry.options["margin"] == 15
+        assert _entites(hass, entry) == avant
+        # Encore là au démarrage suivant
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.runtime_data.reserve_soc == attendue
+
+    # Écran Puissance sans les seuils de l'ancienne jauge
+    opts = hass.config_entries.options
+    r = await opts.async_init(entry.entry_id)
+    r = _ecran(await opts.async_configure(r["flow_id"], {"next_step_id": "power"}), "power")
+    assert not {"gauge_warn", "gauge_crit"} & {str(k) for k in r["data_schema"].schema}
+    r = await opts.async_configure(r["flow_id"], {"margin": 12, "three_phase": False})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options["margin"] == 12
+    await _decharger(hass, entry)
+
+
+async def test_v161_service_retire_et_suppression(hass: HomeAssistant, hass_storage) -> None:
+    """v1.6.1 : scripts restants nommés puis oubliés ; intégration supprimée, plus rien d'elle."""
+    from datetime import timedelta
+
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.setup import async_setup_component
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    ancien = {"action": "chef_orchestre_energie.plan_usage", "data": {"energy_kwh": 1}}
+    voisin = {"action": "chef_orchestre_energie.recalculate"}
+    assert await async_setup_component(hass, "script", {"script": {
+        "ancien_test": {"alias": "Ancien test", "sequence": [
+            {"if": [{"condition": "template", "value_template": "{{ true }}"}], "then": [ancien]}]},
+        "voisin_test": {"alias": "Voisin test", "sequence": [voisin]}}})
+    assert await async_setup_component(hass, "automation", {"automation": [
+        {"id": "a1", "alias": "Auto test", "triggers": [{"trigger": "event", "event_type": "essai"}],
+         "actions": [ancien]}]})
+    _environnement(hass)
+    entry = await _assistant(hass)
+    registre = ir.async_get(hass)
+    issue_id = f"{entry.entry_id}_removed_service"
+    message = registre.async_get_issue(DOMAIN, issue_id)
+    assert message is not None and message.translation_key == "removed_service"
+    noms = message.translation_placeholders["users"]
+    assert "Ancien test (script.ancien_test)" in noms and "Auto test (automation.auto_test)" in noms
+    assert "voisin" not in noms.lower()
+    assert hass.states.get("script.ancien_test") and hass.states.get("automation.auto_test")  # jamais touchés
+
+    # Supprimés par l'utilisateur : le message part seul
+    with patch("homeassistant.config.load_yaml_config_file", return_value={"script": {}, "automation": []}):
+        await hass.services.async_call("script", "reload", blocking=True)
+        await hass.services.async_call("automation", "reload", blocking=True)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=16))
+    await hass.async_block_till_done()
+    assert registre.async_get_issue(DOMAIN, issue_id) is None
+
+    # Suppression de SEE : données enregistrées, messages et entités partent
+    entry.runtime_data._issue("essai", True, "battery_degraded")
+    assert f"{DOMAIN}.{entry.entry_id}" in hass_storage
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=40))
+    await hass.async_block_till_done()
+    assert f"{DOMAIN}.{entry.entry_id}" not in hass_storage
+    assert not [i for d, i in registre.issues if d == DOMAIN]
+    assert not _entites(hass, entry)

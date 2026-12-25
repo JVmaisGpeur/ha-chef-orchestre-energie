@@ -66,10 +66,7 @@ from .const import (
     ROUTER_RENEW_MIN,
     ROUTER_REQUIRED,
     UNIT_CAL_KEYS,
-    CONF_GAUGE_CRIT,
-    CONF_GAUGE_WARN,
     CONF_POWER_SENSOR,
-    CONF_RESERVE_SOC,
     CONF_NIGHT_ON_BATTERY,
     CONF_NIGHT_RESERVE,
     CONF_SOLAR_ACTUAL,
@@ -84,11 +81,13 @@ from .const import (
     CONTROL_INTERVAL_S,
     CONTROLLER_NAME,
     OLD_NAME,
+    OLD_RESERVE_SOC,
     EXTERNAL_CONTROL_RENEW_MIN,
     EXTERNAL_CONTROL_SERVICE,
     INTERFACE_VERSION,
     UNIT_SOC_BOUNDS,
     UNIT_SOC_KEYS,
+    DEFAULT_RESERVE_SOC,
     DEFAULTS,
     DOMAIN,
     CYCLE_EFFICIENCY_DAYS,
@@ -218,7 +217,7 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         self.auto_control = bool(self.cfg.get(CONF_AUTO_START, True))
         self.profile_name: str = self.cfg[CONF_PROFILE]
         self.gain_threshold: float = float(self.cfg[CONF_GAIN_THRESHOLD])
-        self.reserve_soc: float = float(self.cfg[CONF_RESERVE_SOC])
+        self.reserve_soc: float = float(self.cfg.get(OLD_RESERVE_SOC, DEFAULT_RESERVE_SOC))
         # SOC min / max de chaque batterie (E2)
         self.keeper = SocKeeper()
         self.units: list[str] = []  # appareils des batteries réelles
@@ -387,6 +386,9 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         await self._async_release_routers()
         for dev in list(self.opening_memo):
             await self._async_restore_opening(dev)
+        await self.async_save_now()
+
+    async def async_save_now(self) -> None:
         await self._store.async_save(self._dump())
 
     def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
