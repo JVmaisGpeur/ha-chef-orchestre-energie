@@ -892,7 +892,9 @@ async def test_v161_service_retire_et_suppression(hass: HomeAssistant, hass_stor
 
     # Suppression de SEE : données enregistrées, messages et entités partent
     entry.runtime_data._issue("essai", True, "battery_degraded")
+    await entry.runtime_data.async_save_now()
     assert f"{DOMAIN}.{entry.entry_id}" in hass_storage
+    entry.runtime_data._save()  # écriture en attente au moment de la suppression
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=40))
