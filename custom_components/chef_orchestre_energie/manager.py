@@ -866,10 +866,24 @@ class Orchestrator(StorageMixin, PrecisionMixin):
             max_discharge_w=maxd,
         )
 
-    def _subscribed_kva(self) -> float | None:
+    def _contract_kva(self) -> float | None:
         kva = src.state_float(self.hass, self.tariff_entities.get("puissance_souscrite"))
         if kva is None and self.cfg.get(CONF_SUBSCRIBED_KVA):
             kva = float(self.cfg[CONF_SUBSCRIBED_KVA])
+        return kva
+
+    def _read_contract(self) -> None:
+        """v1.6.0 : contrat lu avant tout calcul ; une lecture absente garde la dernière valeur connue.
+
+        La protection du contrat et les forçages en ont besoin même sans tarif ni prévision solaire."""
+        kva = self._contract_kva()
+        if kva:
+            self.subscribed_kva = kva
+            margin = max(float(self.cfg[CONF_MARGIN]), 10.0) / 100
+            self.import_limit = import_limit_w(kva, margin, bool(self.cfg[CONF_THREE_PHASE]))
+
+    def _subscribed_kva(self) -> float | None:
+        kva = self._contract_kva()
         self._issue("subscribed_power", kva is None, "subscribed_power_missing")
         return kva
 
@@ -1028,6 +1042,7 @@ class Orchestrator(StorageMixin, PrecisionMixin):
 
     async def _async_compute(self) -> Plan:
         self.missing = []
+        self._read_contract()
         if not self.sources_ok:
             self.missing.append("sources")
             return Plan(PLAN_MISSING_DATA, REASON_MISSING_DATA)
@@ -1077,15 +1092,12 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         if battery is not None:
             battery = self._limit_battery(battery)  # v1.6.0 : puissances maximales voulues
         kva = self._subscribed_kva()
-        self.subscribed_kva = kva
         if battery is None:
             self.missing.append("battery_state")
         if kva is None:
             self.missing.append("subscribed_power")
         if battery is None or kva is None:
             return Plan(PLAN_MISSING_DATA, REASON_MISSING_DATA)
-        margin = max(float(self.cfg[CONF_MARGIN]), 10.0) / 100
-        self.import_limit = import_limit_w(kva, margin, bool(self.cfg[CONF_THREE_PHASE]))
 
         steps: list[Step] = []
         per_step = STEP_MINUTES / 60

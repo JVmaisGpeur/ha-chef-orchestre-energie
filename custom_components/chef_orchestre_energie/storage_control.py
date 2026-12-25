@@ -244,6 +244,9 @@ class StorageMixin:
             return
         wanted = None
         if self.levels.reserve_on and not release:
+            if not self.subscribed_kva:
+                self.peak_state = "unavailable"
+                return  # contrat pas encore lu (redémarrage) : la limite posée reste
             wanted = contract_peak_w(
                 self.subscribed_kva,
                 bool(self.cfg[CONF_THREE_PHASE]),

@@ -338,3 +338,17 @@ def test_appareils_de_la_carte(sc):
     p = see(sc)
     p._storage_restore(o._storage_dump())
     assert p.card_devices == ["sensor.a", "sensor.b"]
+
+
+def test_contrat_garde_tant_que_la_puissance_souscrite_n_est_pas_lue(sc):
+    o = see(sc)
+    o.levels.reserve_on = True
+    run(o._async_sync_peak())
+    p = see(sc, **{CONTRAT: 5700})
+    p._storage_restore(o._storage_dump())
+    p.subscribed_kva = None  # redémarrage : Tarifs pas encore chargée
+    run(p._async_sync_peak())
+    assert p.hass.calls == [] and p.hass.values[CONTRAT] == 5700 and p.peak_written == 5700
+    p.subscribed_kva = 6
+    run(p._async_sync_peak())
+    assert p.hass.calls == [] and p.peak_state == "on"
