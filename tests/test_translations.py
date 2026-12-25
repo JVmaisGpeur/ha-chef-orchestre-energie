@@ -121,23 +121,29 @@ def test_placeholders_assistant():
 
 
 def test_carte_energie_coherente():
-    """Carte Énergie (E3) : mêmes textes en français et en anglais, tous les états du plan, carte enregistrée."""
-    import sys
-
-    sys.path.insert(0, str(BASE.parent.parent / "tests"))
-    from conftest import planner
-
+    """Carte Énergie (E3) : mêmes textes en français et en anglais, carte enregistrée."""
     js = (BASE / "frontend" / "chef-orchestre-energie-card.js").read_text(encoding="utf-8")
     fr = js.split("  fr: {")[1].split("\n  en: {")[0]
     en = js.split("\n  en: {")[1].split("\n};")[0]
     key = re.compile(r"(?:^|[{,])\s*(\w+):", re.M)
     assert set(key.findall(fr)) == set(key.findall(en))
-    verdicts = set(re.findall(r"(\w+): \"", fr.split("verdict: {")[1].split("}")[0]))
-    assert set(planner.PLAN_STATES) <= verdicts
     assert "chef-orchestre-energie-card.js" in (BASE / "__init__.py").read_text(encoding="utf-8")
-    # Blocs masqués par défaut, comme la carte Tarifs
-    assert "show_tariff: true" in js.split("getStubConfig")[1].split("}")[0]
     assert "this._config = { ...(config || {}) }" in js
+    # v1.6.0 : chaque état envoyé par le routeur a son libellé, chaque fin de forçage aussi
+    from conftest import forcing, router_logic
+
+    shown = set(re.findall(r"(\w+): \"", fr.split("states: {")[1].split("}")[0]))
+    sent = {v for k, v in vars(router_logic).items() if k.startswith("R_") and isinstance(v, str)}
+    assert sent <= shown, sent - shown
+    assert {"forced_heat", "forced_pause"} <= shown
+    reasons = set(re.findall(r"(\w+): \"", fr.split("reasons: {")[1].split("}")[0]))
+    assert {forcing.DONE, forcing.MISSED, forcing.MUTE, forcing.THERMOSTAT, forcing.TOO_LONG, "cancelled"} == reasons
+    # Chaque réglage lu et chaque service appelé existent dans l'intégration
+    strings = json.loads((BASE / "strings.json").read_text(encoding="utf-8"))
+    for key in re.findall(r'\w\w: "(\w+)"', js.split("const FIELDS = {")[1].split("}")[0]):
+        assert key in strings["entity"]["number"], key
+    for name in ("force_charge", "force_heating", "cancel_forcing", "set_card_devices"):
+        assert f'"{name}"' in js and name in strings["services"], name
 
 
 def test_interface_stable():
@@ -159,24 +165,7 @@ def test_selecteurs_nombre_sans_unite_none():
 def test_carte_routeur_ouverte_par_son_selecteur_de_mode():
     """La carte f1atb-routeur-card se configure par `entity` (sélecteur de mode), pas par device_id (v1.3.2)."""
     code = (BASE / "frontend" / "chef-orchestre-energie-card.js").read_text(encoding="utf-8")
-    start = code.index('act === "routercard"')
-    block = code[start:start + 600]
-    assert "entity: sel?.entity_id" in block
-    assert "device_id: btn.dataset.key }" not in block
-
-
-def test_chaque_bloc_de_la_carte_a_son_explication():
-    """Bouton « i » des titres de bloc : une explication par bloc, en français et en anglais."""
-    code = (BASE / "frontend" / "chef-orchestre-energie-card.js").read_text(encoding="utf-8")
-    table = code[code.index("const SECTION_INFO"):]
-    table = table[: table.index("};")]
-    keys = re.findall(r'"(sec_\w+)"', table)
-    icons = re.findall(r'"(mdi:[\w-]+)":', table)
-    assert len(keys) == 5
-    for icon in icons:
-        assert f'this._section("{icon}"' in code, icon
-    for key in keys:
-        assert len(re.findall(rf"^\s+{key}: \"", code, re.M)) == 2, key
+    assert 'routeur: ["f1atb-routeur-card", { entity: router?.operating_mode' in code
 
 
 def test_pas_de_lambda_comme_rappel_d_etat():
@@ -185,8 +174,8 @@ def test_pas_de_lambda_comme_rappel_d_etat():
     assert not re.search(r"async_track_state_change_event\([^)]*lambda", code, re.S)
 
 
-def test_charge_complete_affichee_avec_une_seule_batterie():
-    """Sans groupe, la ligne « Charge complète » est montrée pour la batterie elle-même (v1.4.13)."""
+def test_charge_complete_de_chaque_batterie_dans_la_fenetre():
+    """Dernière charge complète : une ligne par batterie, groupe ou non (v1.4.13, déplacée en 1.6.0)."""
     code = (BASE / "frontend" / "chef-orchestre-energie-card.js").read_text(encoding="utf-8")
-    assert ': this._fullLine(ents, main, watched)}`' in code
-    assert "${this._fullLine(ents, id, watched)}" in code
+    assert 'e.translation_key === "full_charge_days"' in code
+    assert "this._fullIds.map(" in code

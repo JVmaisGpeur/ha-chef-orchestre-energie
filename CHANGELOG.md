@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0 – 25/12/2026
+
+Nouvelle carte Énergie, réserve choisie, et deux boutons pour charger la batterie ou chauffer l'eau quand vous le voulez.
+
+- **Carte Énergie refaite** : prix et période (couleurs Tempo d'aujourd'hui et de demain), flux avec la maison au centre et jusqu'à 4 appareils, énergie de la journée par demi-heure selon sa provenance, stockage, routeur avec la température du ballon. Les autres cartes s'ouvrent en fenêtre et se referment dessus. Elle s'adapte aux offres heures creuses, Tempo, Base ou à prix dynamique. Même nom dans vos tableaux de bord ; les anciennes options sont sans effet.
+- **Réserve** : un minimum d'énergie gardé pour les heures chères, utilisé aussi près de la limite du contrat, complété en heures creuses seulement. **Désactivée à la mise à jour** : activez-la dans la carte. Elle n'écrit plus rien dans le SOC minimum des batteries.
+- **Limite du contrat** : avec la réserve et Zendure local ≥ 1.8.0, les batteries fournissent ce qui dépasse 95 % de la puissance souscrite.
+- **Niveau maximum** pour laisser du soleil au ballon, remis à 100 % avant les heures creuses du soir. **Puissances minimales et maximales** de charge et de décharge (minimales : Zendure local ≥ 1.9.0).
+- **« Charger la batterie » et « Chauffer l'eau »** : heure de départ, niveau ou température, puissance ; prioritaires sur la gestion automatique, sous la limite du contrat. Services `force_charge`, `force_heating`, `cancel_forcing`.
+- **Batterie sous son SOC minimum** : le soleil la recharge en premier, puis le réseau dès les heures creuses.
+- **Retiré** : « Je cuisine » et le service `plan_usage` (une automatisation ou un script qui l'appelle est à supprimer) ; la réserve des nuits non rentables, remplacée par la nouvelle ; les attributs du plan `reserve_from`, `reserve_until`, `applied_min_soc`, `usage_plans`.
+
 ## 1.5.2 – 17/12/2026
 
 - **Conseils reçus dans la carte** : les 7 derniers conseils du jour envoyés en notification restent consultables dans la carte (bouton « Conseils reçus », avec date et heure), même quand le conseil d'un jour suivant est calculé sans être envoyé. Sous le conseil du jour, la carte indique s'il a été envoyé et à quelle heure, ou pourquoi il ne l'a pas été. Nouveaux attributs `sent_at` et `received` du capteur « Conseil du jour ».

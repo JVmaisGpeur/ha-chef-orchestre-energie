@@ -18,6 +18,7 @@ async def async_setup_entry(
     entities: list[SwitchEntity] = [
         AutoControlSwitch(orch, "auto_control"),
         BatteryControlSwitch(orch, "battery_control"),
+        ReserveSwitch(orch, "reserve"),
     ]
     entities += [RouterControlSwitch(orch, r) for r in orch.routers]
     async_add_entities(entities)
@@ -62,6 +63,20 @@ class BatteryControlSwitch(ChefEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.orch.async_set_battery_control(False)
+
+
+class ReserveSwitch(ChefEntity, SwitchEntity):
+    """Réserve (v1.6.0) : Non, c'est le SOC minimum des batteries qui s'applique."""
+
+    @property
+    def is_on(self) -> bool:
+        return self.orch.levels.reserve_on
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.orch.async_set_reserve(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.orch.async_set_reserve(False)
 
 
 class RouterControlSwitch(ChefEntity, SwitchEntity):

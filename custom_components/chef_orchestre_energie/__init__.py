@@ -15,6 +15,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    CARD_DEVICES_MAX,
     DOMAIN,
     FULL_CHARGE_OPTIONS,
     NAME,
@@ -23,13 +24,17 @@ from .const import (
     SERVICE_FORCE_NIGHT,
     SERVICE_FULL_CHARGE,
     SERVICE_CAMERA_ZONES,
+    SERVICE_CANCEL_FORCING,
+    SERVICE_FORCE_CHARGE,
+    SERVICE_FORCE_HEATING,
+    SERVICE_SET_CARD_DEVICES,
     SERVICE_DISMISS_SOLAR_NOTICE,
-    SERVICE_PLAN_USAGE,
     SERVICE_RECALCULATE,
     SERVICE_SNOW_ANSWER,
     SERVICE_SEND_MESSAGE,
     MESSAGE_TYPES,
 )
+from .forcing import KINDS, WATER_MAX_C, WATER_MIN_C
 from .manager import Orchestrator
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -61,15 +66,32 @@ SCHEMA_SEND_MESSAGE = vol.Schema(
 SCHEMA_SNOW_ANSWER = vol.Schema(
     {vol.Optional("config_entry_id"): cv.string, vol.Required("answer"): vol.In(["yes", "no"])}
 )
-# v1.4.5 (U2)
-SCHEMA_PLAN_USAGE = vol.Schema(
+# v1.6.0 : forçages et appareils de la carte
+FORCE_POWER = vol.All(vol.Coerce(float), vol.Range(min=300, max=20000))
+SCHEMA_FORCE_CHARGE = vol.Schema(
     {
         vol.Optional("config_entry_id"): cv.string,
-        vol.Required("when"): vol.In(["today", "tomorrow"]),
-        vol.Optional("usage", default="cooking"): vol.In(["cooking"]),
-        vol.Optional("kwh"): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=20)),
-        vol.Optional("power_w"): vol.All(vol.Coerce(float), vol.Range(min=100, max=20000)),
-        vol.Optional("cancel", default=False): cv.boolean,
+        vol.Required("target_soc"): vol.All(vol.Coerce(float), vol.Range(min=10, max=100)),
+        vol.Optional("at"): cv.datetime,
+        vol.Optional("power_w"): FORCE_POWER,
+    }
+)
+SCHEMA_FORCE_HEATING = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("device_id"): cv.string,
+        vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=WATER_MIN_C, max=WATER_MAX_C)),
+        vol.Optional("at"): cv.datetime,
+        vol.Optional("power_w"): FORCE_POWER,
+    }
+)
+SCHEMA_CANCEL_FORCING = vol.Schema(
+    {vol.Optional("config_entry_id"): cv.string, vol.Optional("what"): vol.All(cv.ensure_list, [vol.In(KINDS)])}
+)
+SCHEMA_SET_CARD_DEVICES = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Required("devices"): vol.All(cv.ensure_list, [cv.entity_id], vol.Length(max=CARD_DEVICES_MAX)),
     }
 )
 ZONE = vol.Schema(
@@ -164,13 +186,29 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 
     hass.services.async_register(DOMAIN, SERVICE_SEND_MESSAGE, _send_message, SCHEMA_SEND_MESSAGE)
 
-    async def _plan_usage(call: ServiceCall) -> None:
+    # v1.6.0 : « Charger la batterie », « Chauffer l'eau » et appareils montrés dans les flux
+    async def _force_charge(call: ServiceCall) -> None:
         for orch in _targets(hass, call):
-            await orch.async_plan_usage(
-                call.data["when"], call.data.get("kwh"), call.data.get("power_w"), call.data["cancel"]
+            await orch.async_force_charge(call.data["target_soc"], call.data.get("at"), call.data.get("power_w"))
+
+    async def _force_heating(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_force_heating(
+                call.data["temperature"], call.data.get("at"), call.data.get("power_w"), call.data.get("device_id")
             )
 
-    hass.services.async_register(DOMAIN, SERVICE_PLAN_USAGE, _plan_usage, SCHEMA_PLAN_USAGE)
+    async def _cancel_forcing(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_cancel_forcing(call.data.get("what"))
+
+    async def _set_card_devices(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_set_card_devices(call.data["devices"])
+
+    hass.services.async_register(DOMAIN, SERVICE_FORCE_CHARGE, _force_charge, SCHEMA_FORCE_CHARGE)
+    hass.services.async_register(DOMAIN, SERVICE_FORCE_HEATING, _force_heating, SCHEMA_FORCE_HEATING)
+    hass.services.async_register(DOMAIN, SERVICE_CANCEL_FORCING, _cancel_forcing, SCHEMA_CANCEL_FORCING)
+    hass.services.async_register(DOMAIN, SERVICE_SET_CARD_DEVICES, _set_card_devices, SCHEMA_SET_CARD_DEVICES)
     return True
 
 

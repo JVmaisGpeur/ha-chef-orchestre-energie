@@ -20,14 +20,12 @@
         "data": {
           "gain_threshold": "Seuil de rentabilité",
           "efficiency": "Rendement aller-retour de la batterie",
-          "reserve_soc": "Réserve quand la recharge n'est pas rentable",
           "night_on_battery": "Nuit sur batterie pour faire de la place au soleil",
           "night_reserve": "Réserve gardée la nuit en plus du besoin de demain"
         },
         "data_description": {
           "gain_threshold": "La batterie ne charge en heures creuses que si chaque kWh rendu rapporte au moins ce montant (0,02 par défaut).",
           "efficiency": "85 % par défaut, puis appris sur 30 jours à partir des compteurs de la batterie.",
-          "reserve_soc": "SOC min appliqué aux batteries pendant les heures creuses d'une nuit non rentable (50 % par défaut). En heures pleines, les batteries descendent toujours jusqu'à votre propre SOC min. Vos réglages reviennent à la fin des heures creuses, dès que c'est rentable ou quand le pilotage est coupé.",
           "night_on_battery": "En heures creuses (la nuit, et le week-end entier selon l'offre), les batteries alimentent la maison seulement de ce que le soleil prévu ferait déborder : le surplus qui ne rentrerait plus et partirait sur le réseau. Vider davantage obligerait à racheter ce kWh au réseau plus tard, avec les pertes de la batterie et son usure. Elles gardent toujours de quoi couvrir les prochaines heures pleines (plus la marge et la réserve ci-dessous). En hiver, la batterie garde donc son énergie ; en été, elle se vide la nuit de ce que le soleil remplira. Activé par défaut.",
           "night_reserve": "Énergie toujours gardée dans les batteries à la fin d'une nuit sur batterie, en plus du besoin des prochaines heures pleines (2 kWh par défaut)."
         }
@@ -69,7 +67,7 @@
       },
       "recap": {
         "title": "Récapitulatif",
-        "description": "- Tarifs : {tariff}\n- Batterie : {battery}\n- Prévision solaire : {solar}\n- Seuil de rentabilité : {threshold} €/kWh, rendement {efficiency} %, réserve {reserve} %\n- Gros consommateurs : {loads}\n- Puissance au tableau : {power_sensor}\n- Routeurs solaires : {routers}\n\nTout se modifie ensuite dans Configurer.",
+        "description": "- Tarifs : {tariff}\n- Batterie : {battery}\n- Prévision solaire : {solar}\n- Seuil de rentabilité : {threshold} €/kWh, rendement {efficiency} %\n- Gros consommateurs : {loads}\n- Puissance au tableau : {power_sensor}\n- Routeurs solaires : {routers}\n\nTout se modifie ensuite dans Configurer.",
         "data": {
           "auto_start": "Activer le pilotage maintenant"
         },
@@ -134,7 +132,6 @@
           "wear": "Usure de la batterie par kWh restitué",
           "gain_threshold": "Seuil de rentabilité",
           "profile": "Profil de prudence",
-          "reserve_soc": "Réserve quand la recharge n'est pas rentable",
           "night_on_battery": "Nuit sur batterie pour faire de la place au soleil",
           "night_reserve": "Réserve gardée la nuit en plus du besoin de demain"
         },
@@ -144,7 +141,6 @@
           "wear": "Prix de la batterie ÷ (capacité × nombre de cycles annoncé). 0 pour l'ignorer.",
           "gain_threshold": "La batterie ne charge la nuit que si chaque kWh rendu rapporte au moins ce montant (0,02 par défaut).",
           "profile": "Marge ajoutée au besoin des heures pleines : prudent 20 %, équilibré 10 %, économe 0 %.",
-          "reserve_soc": "SOC min appliqué pendant les heures creuses d'une nuit non rentable (50 % par défaut) ; en heures pleines, votre propre SOC min.",
           "night_on_battery": "Laisse les batteries alimenter la maison en heures creuses seulement pour faire de la place au soleil qui, sinon, partirait sur le réseau.",
           "night_reserve": "Gardée en plus du besoin des prochaines heures pleines (2 kWh par défaut)."
         }
@@ -437,17 +433,6 @@
         "no": "Non"
       }
     },
-    "usage_when": {
-      "options": {
-        "today": "Ce soir",
-        "tomorrow": "Demain soir"
-      }
-    },
-    "usage_kind": {
-      "options": {
-        "cooking": "Cuisine"
-      }
-    },
     "charge_timing": {
       "options": {
         "spread": "Étalée dès le début des heures creuses",
@@ -501,6 +486,12 @@
         "monthly": "Bilan du mois écoulé",
         "drift": "Recherche des appareils qui dérivent"
       }
+    },
+    "forcing_kind": {
+      "options": {
+        "battery": "Charge de la batterie",
+        "water": "Chauffe de l'eau"
+      }
     }
   },
   "entity": {
@@ -528,7 +519,9 @@
               "capacity_short": "Batterie trop petite : énergie gardée pour les heures les plus chères",
               "forced_charge": "Charge imposée pour cette nuit",
               "forced_idle": "Repos imposé pour cette nuit",
-              "missing_data": "Données manquantes : aucune commande envoyée"
+              "missing_data": "Données manquantes : aucune commande envoyée",
+              "reserve_topup": "Batterie sous la réserve : complétée en heures creuses",
+              "below_min": "Batterie sous son SOC minimum : remontée dès les heures creuses"
             }
           },
           "night_on_battery": {
@@ -652,6 +645,9 @@
       },
       "router_control": {
         "name": "Pilotage du routeur {router}"
+      },
+      "reserve": {
+        "name": "Réserve"
       }
     },
     "select": {
@@ -689,10 +685,25 @@
         "name": "Seuil de rentabilité"
       },
       "reserve_soc": {
-        "name": "Réserve si non rentable"
+        "name": "Niveau de la réserve"
       },
       "full_charge_power": {
         "name": "Puissance de la charge complète"
+      },
+      "level_max": {
+        "name": "Niveau de charge maximum"
+      },
+      "charge_power_min": {
+        "name": "Puissance de charge minimum"
+      },
+      "charge_power_max": {
+        "name": "Puissance de charge maximum"
+      },
+      "discharge_power_min": {
+        "name": "Puissance de décharge minimum"
+      },
+      "discharge_power_max": {
+        "name": "Puissance de décharge maximum"
       }
     },
     "binary_sensor": {
@@ -759,8 +770,8 @@
       "description": "Au moins une batterie du Groupe est sortie de la répartition. Les plans continuent avec les autres."
     },
     "reserve_unavailable": {
-      "title": "Réserve de SOC impossible à appliquer",
-      "description": "SEE ne trouve pas les réglages SOC min et SOC max des batteries. Mettez à jour ha-zendure-solarflow-local : sans eux, la réserve de 50 % et le passage à 100 % les jours de soleil sont désactivés ; le reste du pilotage fonctionne."
+      "title": "Réglages SOC min et SOC max introuvables",
+      "description": "SEE ne trouve pas les réglages SOC min et SOC max des batteries. Mettez à jour ha-zendure-solarflow-local : sans eux, le passage à 100 % les jours de soleil et la remontée d'une batterie sous son SOC minimum sont désactivés ; le reste du pilotage fonctionne."
     },
     "full_charge_late": {
       "title": "Charge complète des batteries en retard",
@@ -840,6 +851,45 @@
     },
     "drift_title": {
       "message": "SEE – appareil qui dérive"
+    },
+    "level_order": {
+      "message": "Le niveau maximum doit rester au-dessus de la réserve."
+    },
+    "power_order": {
+      "message": "La puissance minimum doit rester sous la puissance maximum."
+    },
+    "force_bad_time": {
+      "message": "Choisissez une heure de départ à venir, dans les 7 prochains jours."
+    },
+    "force_already_there": {
+      "message": "Le niveau ou la température demandés sont déjà atteints."
+    },
+    "force_needs_battery_control": {
+      "message": "Activez la gestion automatique et la gestion des batteries pour lancer cette charge."
+    },
+    "force_needs_router_control": {
+      "message": "Activez la gestion automatique et la gestion du routeur pour lancer cette chauffe."
+    },
+    "force_no_router": {
+      "message": "Aucun chauffe-eau n'est relié à SEE par un routeur solaire."
+    },
+    "force_no_temperature": {
+      "message": "La température du ballon n'est pas lue : SEE ne peut pas arrêter la chauffe au bon moment."
+    },
+    "notify_force_missed_battery": {
+      "message": "La charge de la batterie demandée n'a pas pu partir à l'heure choisie. SEE reste en gestion automatique : relancez-la si besoin."
+    },
+    "notify_force_missed_water": {
+      "message": "La chauffe de l'eau demandée n'a pas pu partir à l'heure choisie. SEE reste en gestion automatique : relancez-la si besoin."
+    },
+    "notify_force_stopped_battery": {
+      "message": "La charge de la batterie demandée a été arrêtée avant le niveau voulu (niveau illisible ou charge trop longue). SEE reprend la gestion automatique."
+    },
+    "notify_force_stopped_water": {
+      "message": "La chauffe de l'eau demandée a été arrêtée avant la température voulue (sonde ou routeur muet, ou chauffe trop longue). SEE reprend la gestion automatique."
+    },
+    "notify_force_thermostat": {
+      "message": "Le ballon ne chauffe plus : son thermostat a sans doute coupé avant la température demandée. SEE reprend la gestion automatique."
     }
   },
   "services": {
@@ -931,36 +981,6 @@
         }
       }
     },
-    "plan_usage": {
-      "name": "Annoncer un usage du soir",
-      "description": "« Je cuisine » : ajoute un usage au besoin de ce soir ou de demain soir. SEE ne charge jamais au prix fort : annoncez avant la charge de nuit.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Instance",
-          "description": "Laissez vide pour toutes."
-        },
-        "when": {
-          "name": "Quand",
-          "description": "Ce soir ou demain soir."
-        },
-        "usage": {
-          "name": "Usage",
-          "description": "Cuisine."
-        },
-        "kwh": {
-          "name": "Énergie",
-          "description": "Laissez vide pour la quantité apprise (1,5 kWh au départ)."
-        },
-        "power_w": {
-          "name": "Puissance",
-          "description": "Facultatif : au-delà de la puissance des batteries, le réseau complète et cette part n'est pas stockée."
-        },
-        "cancel": {
-          "name": "Annuler",
-          "description": "Retire l'annonce de ce soir-là."
-        }
-      }
-    },
     "send_message": {
       "name": "Envoyer un message",
       "description": "Envoie tout de suite le conseil du matin, le bilan du mois écoulé ou la recherche des appareils qui dérivent, par les canaux choisis (pour l'essayer).",
@@ -972,6 +992,82 @@
         "message": {
           "name": "Message",
           "description": "Message à envoyer."
+        }
+      }
+    },
+    "force_charge": {
+      "name": "Charger la batterie",
+      "description": "Charge la batterie au réseau jusqu'au niveau voulu, avant la gestion automatique. La puissance souscrite et les limites de la batterie restent respectées.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "target_soc": {
+          "name": "Niveau",
+          "description": "Niveau de charge où s'arrêter, au plus le SOC maximum des batteries."
+        },
+        "at": {
+          "name": "Départ",
+          "description": "Date et heure de départ. Vide : tout de suite."
+        },
+        "power_w": {
+          "name": "Puissance",
+          "description": "Puissance de charge en watts. Vide : pleine puissance. Demande ha-zendure-solarflow-local 1.6.0."
+        }
+      }
+    },
+    "force_heating": {
+      "name": "Chauffer l'eau",
+      "description": "Met le chauffe-eau en marche forcée jusqu'à la température voulue, avant la gestion automatique. La chauffe attend si la puissance souscrite est presque atteinte.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "device_id": {
+          "name": "Routeur",
+          "description": "Laissez vide pour le premier chauffe-eau relié à SEE."
+        },
+        "temperature": {
+          "name": "Température",
+          "description": "Température de l'eau où s'arrêter."
+        },
+        "at": {
+          "name": "Départ",
+          "description": "Date et heure de départ. Vide : tout de suite."
+        },
+        "power_w": {
+          "name": "Puissance",
+          "description": "Puissance de chauffe approximative en watts. Vide : pleine puissance. Le réglage du routeur est remis à sa valeur d'origine ensuite."
+        }
+      }
+    },
+    "cancel_forcing": {
+      "name": "Annuler un forçage",
+      "description": "Arrête ou annule la charge ou la chauffe demandée. SEE reprend la gestion automatique.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "what": {
+          "name": "Quoi",
+          "description": "Vide : les deux."
+        }
+      }
+    },
+    "set_card_devices": {
+      "name": "Appareils de la carte",
+      "description": "Choisit les gros appareils montrés dans les flux de la carte Énergie SEE, sur tous vos écrans.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "devices": {
+          "name": "Appareils",
+          "description": "Capteurs de puissance, 4 au plus."
         }
       }
     }

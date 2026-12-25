@@ -39,6 +39,7 @@ SEE lit ces données par les contrats d'interface publiés dans chaque README, e
 | Le tableau Énergie de Home Assistant (recommandé) | – | La consommation de la maison y est apprise sans rien saisir |
 | Un capteur de puissance au tableau (facultatif) | – | Par exemple Shelly Pro 3EM, pour la jauge de la carte Énergie et le déverrouillage du routeur |
 | [ha-zendure-solarflow-local](https://github.com/JVmaisGpeur/ha-zendure-solarflow-local) ≥ 1.6.0 (facultatif) | – | Plafonds de charge/décharge, puissance à ne pas couvrir, calibration : consommateurs exclus et routeur |
+| ha-zendure-solarflow-local ≥ 1.8.0, puis ≥ 1.9.0 (facultatif) | – | Limite du contrat protégée par les batteries ; puissances minimales |
 | [ha-routeur-f1atb](https://github.com/JVmaisGpeur/ha-routeur-f1atb) ≥ 1.1.0 (facultatif) | – | Routeur solaire F1ATB à piloter |
 
 Avec Forecast.Solar, ajoutez une entrée par orientation de panneaux : SEE les additionne heure par heure, comme le tableau Énergie.
@@ -55,7 +56,7 @@ L'assistant détecte seul les autres intégrations et ne redemande rien de ce qu
 
 1. **Détection** : intégrations trouvées et leurs versions ; Zendure et une prévision solaire sont obligatoires, Tarifs est recommandée ;
 2. **Sources** : seulement s'il y a plusieurs choix (deux contrats, plusieurs batteries, plusieurs champs de panneaux) ;
-3. **Rentabilité** : seuil (0,02 €/kWh), rendement (85 %), réserve si non rentable (50 %) ;
+3. **Rentabilité** : seuil (0,02 €/kWh), rendement (85 %) ;
 4. **Gros consommateurs** : nom, puissance en kW, capteur de détection facultatif ;
 5. **Mesure de puissance** : capteur de puissance au tableau, facultatif ;
 6. **Récapitulatif**, avec l'activation du pilotage.
@@ -90,7 +91,7 @@ En heures creuses sans recharge au réseau (la nuit, et le week-end entier avec 
 - **Pilotage** : la batterie est en mode intelligent tant que son niveau est au-dessus du plancher, puis passe en ``smart_charge`` (elle ne se décharge plus, mais stocke encore un éventuel surplus). Aucune écriture du SOC minimum, donc aucune usure de la mémoire de la batterie.
 - **Batterie gardée** : si le plancher est au-dessus du niveau, rien ne change par rapport aux versions précédentes.
 - **Jamais** pendant une nuit de recharge, une consigne imposée, une charge planifiée (ballon, voiture, gros consommateur) ou sans prévision solaire (``night_on_battery: unavailable``).
-- Quand elle s'applique, ce plancher remplace la réserve fixe des nuits non rentables.
+- Avec la **réserve** (ci-dessous), la batterie ne descend jamais sous elle pendant les heures creuses.
 
 ### Énergie gardée pour un jour rouge Tempo
 
@@ -112,16 +113,30 @@ Le journal des prévisions, le niveau et les ombres du solaire et le profil de c
 
 - un saut de compteur (plus de 36 kWh en une heure, par exemple une remise à zéro suivie d'un retour au total) est écarté et les journées touchées sont relues ; une heure sans relevé prend la moyenne de ses voisines (v1.4.10) ;
 - une journée marquée « neige » reste comparée si les panneaux ont produit au moins 80 % de la prévision brute ;
-- une journée « Je cuisine » reste comparée, sans l'énergie annoncée ;
+- une journée « Je cuisine » (fonction retirée en 1.6.0) reste comparée, sans l'énergie annoncée ;
 - une journée dont la prévision a été effacée par une migration est rejouée : profil appris sur les seules données d'avant cette journée, prévision solaire gardée ce soir-là (attribut `replayed` dans les diagnostics) ;
 - le capteur de confiance donne `excluded`, le nombre de journées écartées par raison (`weekend`, `snow`, `announced`, `no_forecast`, `incomplete`), affiché sur la carte.
 
-### SOC minimum et maximum (réserve)
+### Réserve, niveau maximum et puissances voulus (1.6.0)
 
-- **Nuit non rentable** : pendant les **heures creuses de cette nuit seulement**, le SOC minimum de chaque batterie passe à la **réserve** (50 % par défaut, entité « Réserve si non rentable ») si son propre réglage est plus bas. La batterie garde ainsi son énergie pour les prochaines heures pleines au lieu de la dépenser quand le réseau est bon marché. La réserve est posée au début des heures creuses et levée à leur fin : en heures pleines, les batteries descendent toujours jusqu'à votre SOC minimum. Une batterie déjà sous la réserve garde son niveau (la réserve ne fait pas charger sur le réseau), et la réserve n'est jamais posée sur un créneau plus cher que les heures creuses + le seuil de rentabilité. Une pose et une levée par nuit et par batterie.
-- **Nuit rentable** : chaque batterie retrouve son SOC minimum à sa valeur exacte.
+Ces réglages sont dans le bloc « Stockage » de la carte Énergie, et en entités. Ils ne touchent **jamais** au SOC minimum ni maximum des batteries.
+
+- **Réserve** (Oui / Non, et son niveau) : l'énergie que vous voulez garder pour les heures chères. Elle **sert** en heures pleines, ou quand la maison approche de la limite du contrat, même en heures creuses. Sous la réserve, SEE complète **en heures creuses seulement**, le plus tard possible et après avoir compté le soleil attendu. La valeur reste d'un jour à l'autre. « Non » : seul le SOC minimum des batteries compte.
+- **Limite du contrat** : avec la réserve et ha-zendure-solarflow-local ≥ 1.8.0, SEE règle la « puissance maximale au compteur » de Zendure à 95 % de la puissance souscrite (8 500 W pour 9 kVA) : les batteries fournissent ce qui dépasse. Une valeur que vous avez choisie dans Zendure n'est jamais remplacée. En triphasé, il faut que Zendure mesure la phase de raccordement.
+- **Niveau maximum** : la charge s'arrête là, et le surplus de soleil va au routeur ou au réseau. SEE remet 100 % juste avant les heures creuses du soir (22 h 55 si l'offre n'en a pas). Une charge complète ou une charge demandée passe au-dessus.
+- **Puissances maximales** : les batteries ne chargent ou ne fournissent pas plus. **Puissances minimales** : un surplus ou un besoin plus petit laisse la batterie au repos.
+- **Batterie sous son SOC minimum** : le soleil la recharge en premier, avant le ballon, puis le réseau dès le début des heures creuses, réserve ou non.
+
+| Offre | Réserve |
+| --- | --- |
+| Heures pleines / heures creuses, week-end compris | Complétée la dernière nuit d'heures creuses avant les heures pleines |
+| Tempo | Pareil chaque nuit ; un jour rouge peut demander plus que la réserve, SEE charge alors ce qu'il faut |
+| Base, sans heures creuses | Rechargée par le soleil seulement, jamais par le réseau |
+
+### SOC maximum des batteries
+
 - **Soleil abondant** : si la prévision solaire dépasse ce que la batterie peut stocker sous votre SOC maximum, le SOC maximum passe à 100 % pour la journée, puis revient à votre valeur au début des heures creuses suivantes. La charge réseau ne dépasse jamais votre maximum.
-- Vos valeurs sont mémorisées par SEE et restituées quand le pilotage est coupé, au redémarrage et à la suppression de l'intégration. Si vous changez un SOC pendant la réserve, la nouvelle valeur est retenue. Une valeur rendue reste « en attente » jusqu'à ce que la batterie l'affiche : une réserve encore affichée (Zendure lent, redémarrage) n'est jamais prise pour votre réglage, et la valeur est renvoyée au plus toutes les 30 minutes. Si votre SOC min retenu vaut la réserve alors qu'une réserve a été posée, SEE garde votre dernier réglage connu et le signale dans Réparations, où vous pouvez choisir votre valeur.
+- Vos valeurs sont mémorisées par SEE et restituées quand le pilotage est coupé, au redémarrage et à la suppression de l'intégration. Une valeur rendue reste « en attente » jusqu'à ce que la batterie l'affiche, et elle est renvoyée au plus toutes les 30 minutes. Avant la 1.6.0, la réserve était écrite dans le SOC minimum des batteries : au premier démarrage, SEE leur rend votre réglage.
 - Ces réglages sont écrits dans la mémoire de la batterie : au plus une écriture toutes les 30 minutes, sauf pour rendre vos valeurs.
 
 Pendant la charge, la limite de soutirage vaut `puissance souscrite × (1 − marge)`, avec une marge d'au moins 10 % (÷ 3 en triphasé). La batterie la respecte en temps réel : si le four ou le chauffe-eau démarre, elle réduit sa charge aussitôt.
@@ -133,7 +148,9 @@ Pendant la charge, la limite de soutirage vaut `puissance souscrite × (1 − ma
 | Pilotage automatique | Coupé, plus aucune commande n'est envoyée |
 | Profil de prudence | Prudent, équilibré, économe |
 | Seuil de rentabilité | €/kWh, modifiable à chaud |
-| Réserve si non rentable | SOC minimum appliqué pendant les heures creuses des nuits non rentables (0 à 50 %) |
+| Réserve, Niveau de la réserve | Garder ou non un minimum d'énergie, et combien (0 à 100 %) ; valeur gardée d'un jour à l'autre |
+| Niveau de charge maximum | Où la charge s'arrête aujourd'hui (10 à 100 %) ; revient seul à 100 % avant les heures creuses du soir |
+| Puissances de charge et de décharge minimales et maximales | Bornes voulues en automatique ; 0 W et le maximum de la batterie sont « sans effet ». Les minimales demandent ha-zendure-solarflow-local ≥ 1.9.0 |
 | Puissance au tableau | Puissance appelée, avec la puissance souscrite, la marge et l'état des gros consommateurs en attributs |
 | Plan de la nuit | Charge, repos, non rentable, rien à couvrir, suspendu, données manquantes ; attributs `reason`, `hourly_plan`, `night_on_battery`, `night_floor_soc`, `tomorrow_need_kwh`, `wear`, `wear_source`, `day_start` et `days` |
 | Énergie à charger, SOC cible, Début de charge | Le plan de la nuit |
@@ -147,7 +164,7 @@ Pendant la charge, la limite de soutirage vaut `puissance souscrite × (1 − ma
 | Alerte puissance | Risque de dépasser la puissance souscrite |
 | Recalculer | Relance le calcul |
 
-Services : `chef_orchestre_energie.recalculate` et `chef_orchestre_energie.force_night` (charge ou repos imposé pour la nuit en cours ; le pilotage reprend le lendemain).
+Services : `chef_orchestre_energie.recalculate` et `chef_orchestre_energie.force_night` (charge ou repos imposé pour la nuit en cours ; le pilotage reprend le lendemain). Depuis la 1.6.0 : `force_charge`, `force_heating`, `cancel_forcing` (voir « Charger la batterie, chauffer l'eau ») et `set_card_devices` (appareils montrés par la carte Énergie).
 
 ## Carte Énergie
 
@@ -155,24 +172,44 @@ Vue d'ensemble livrée avec l'intégration et chargée toute seule. Une ligne su
 
 ```yaml
 type: custom:chef-orchestre-energie-card
-show_tariff: true      # tarif en cours
-show_batteries: true   # batteries
-show_plan: true        # plan pour demain
-show_power: true       # puissance au tableau
-gauge_warn: 80         # jauge orange (% de la puissance souscrite)
-gauge_crit: 95         # jauge rouge
+devices:                       # facultatif, 4 au plus
+  - sensor.exemple_puissance   # sinon : bouton « + Appareils » de la carte
 ```
 
-Les blocs sont masqués par défaut, comme dans la carte Tarifs ; l'éditeur visuel les coche pour vous.
+Refaite en 1.6.0. Les anciennes options (`show_tariff`, `gauge_warn`…) sont acceptées et sans effet : rien à changer dans vos tableaux de bord.
 
-- **En-tête** : interrupteur « Pilotage actif / coupé ».
-- **Tarif en cours** : période, prix, prochain changement, prix de l'autre période ; bouton vers la carte Tarifs électricité.
-- **Batteries** : SOC du groupe, puissance, mode (« Piloté par SEE » ou « Réglé dans la carte Zendure »), et pour chaque batterie son SOC, sa puissance, ses SOC min et max ; avec Zendure ≥ 1.7.0, la ligne « Stock : 62 % solaire · énergie en stock à 0,12 €/kWh » et le coût de recharge du mois ; bouton vers la carte Zendure.
-- **Plan pour demain** : rentable, non rentable ou en pause, solaire prévu, consommation estimée, énergie à charger, écart de prix face au seuil, créneau de charge, SOC minimum appliqué ; bouton vers la carte détaillée ci-dessous.
-- **Puissance au tableau** : jauge face à la puissance souscrite, marge avant disjonction, gros consommateurs.
-- **Pied** : accès aux réglages de SEE.
+- **En haut** : une alerte s'il y en a une, l'interrupteur « Gestion automatique », le prix du moment avec sa période. Avec **Tempo**, la couleur d'aujourd'hui et celle de demain (confirmée, prévue ou pas encore connue).
+- **Commandes** : « Détail du plan », « Conseil du jour », « Charger la batterie », « Chauffer l'eau », et les interrupteurs des batteries et du routeur. Chaque fenêtre se referme sur la carte.
+- **Puissance instantanée** : la maison au centre, le soleil, le réseau, les batteries et jusqu'à 4 gros consommateurs. Les points sont plus nombreux et plus rapides quand la puissance monte. Les appareils choisis sont gardés par SEE : les mêmes sur tous vos écrans.
+- **Énergie de la journée** : par demi-heure, selon la provenance. Les compteurs viennent du tableau Énergie de Home Assistant.
+- **Stockage** : niveau, réserve, niveaux et puissances voulus.
+- **Routeur** : température du ballon, puissance et énergie routées, ce que SEE en fait et la prochaine chauffe prévue.
 
-Les boutons ouvrent les autres cartes dans une pop-up. La carte Énergie ne modifie ni le tarif ni les réglages des batteries. Un bloc sans source affiche un message à sa place.
+Une partie sans source reste vide ou n'apparaît pas (pas de routeur, une seule batterie, offre sans heures creuses).
+
+## Charger la batterie, chauffer l'eau (1.6.0)
+
+Deux demandes qui passent **avant** la gestion automatique, depuis la carte ou par un service. SEE tient l'heure et l'arrêt : vous pouvez fermer la page, et un redémarrage n'y change rien.
+
+- **Charger la batterie** : heure de départ, niveau, puissance (300 W au maximum de la batterie). La carte annonce la fin, l'énergie et le coût, et prévient si c'est en dehors des heures creuses.
+- **Chauffer l'eau** (routeur F1ATB avec une sonde de température) : heure de départ, température de 30 à 65 °C, puissance. La puissance passe par l'ouverture de la marche forcée du routeur : elle est approximative, et le réglage d'avant est rendu à la fin. Les batteries ne se vident pas dans le ballon, sauf si vous l'avez déclaré « alimenté par les batteries ».
+- **Au-dessus de vos demandes** : la limite du contrat (la chauffe attend si la maison en approche), les limites des batteries et le thermostat du ballon.
+- **Fin** : niveau ou température atteints, arrêt demandé, mesure absente plus de 10 minutes, thermostat du ballon coupé, ou 8 heures de chauffe. Un départ manqué de plus de 2 heures est abandonné. Hors fin normale ou annulation, vous êtes prévenu. SEE reprend ensuite sa gestion automatique.
+
+```yaml
+action: chef_orchestre_energie.force_charge
+data:
+  target_soc: 80
+  at: "2027-01-16 13:00:00"   # facultatif, sinon tout de suite
+  power_w: 1500               # facultatif
+---
+action: chef_orchestre_energie.force_heating
+data:
+  temperature: 55
+  # device_id : le routeur, s'il y en a plusieurs
+---
+action: chef_orchestre_energie.cancel_forcing   # what: battery, water ; sans rien : les deux
+```
 
 ## Carte détaillée du plan
 
@@ -293,10 +330,10 @@ Quand le pilotage est actif, il se déclare aussi auprès de ha-zendure-solarflo
 SEE ne lit les autres intégrations que par leurs contrats publics :
 
 - ha-tarifs-electricite (clés en français) : service `tarifs_electricite.previsions` (et son champ `couleurs_tempo` avec Tarifs ≥ 1.4.0), capteurs `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` ; `prix_revente` (≥ 1.2.0) s'il existe, 0 sinon ;
-- ha-zendure-solarflow-local (clés en anglais) : `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, et par batterie `min_soc` et `soc_set` (sans eux, la réserve est désactivée avec une alerte dans Réparations) ; en 1.6.0, `charge_power_limit`, `discharge_power_limit`, `excluded_power` et par batterie `calibrating`, détectés par leur présence ; compteurs `energy_charged`, `energy_discharged`, `energy_grid_input`, `energy_output_home` (rendement côté prise) ; en 1.7.0, `energy_charged_grid`, `energy_charged_solar`, `stored_energy_grid` (attribut `initial_share`), `stored_energy_solar` et `stored_solar_share`, facultatifs ;
+- ha-zendure-solarflow-local (clés en anglais) : `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, et par batterie `min_soc` et `soc_set` (sans eux, le SOC maximum n'est pas relevé les jours de soleil, avec une alerte dans Réparations) ; en 1.6.0, `charge_power_limit`, `discharge_power_limit`, `excluded_power` et par batterie `calibrating`, détectés par leur présence ; en 1.8.0, `peak_limit` (limite du contrat) ; en 1.9.0, `charge_power_min`, `discharge_power_min` ; compteurs `energy_charged`, `energy_discharged`, `energy_grid_input`, `energy_output_home` (rendement côté prise) ; en 1.7.0, `energy_charged_grid`, `energy_charged_solar`, `stored_energy_grid` (attribut `initial_share`), `stored_energy_solar` et `stored_solar_share`, facultatifs ;
 - Suivi de recharge VE (domaine `ev_charge_tracker`), s'il est installé, par appareil et `translation_key` : `en_charge` (attribut `plug_power_entity`), `depart_programme` (≥ 1.5.0 ; attributs `end_time`, `energy_kwh`, `duration_min`, `power_w`), `energie_restante`, `duree_restante`, `arret_programme` ;
 - Rentabilité solaire (domaine `solar_payback`), si elle est installée : `storage_cost` de chaque batterie (moyenne pondérée par l'attribut `usable_capacity`) ;
-- ha-routeur-f1atb ≥ 1.1.0 (domaine `f1atb_routeur`) : services `set_external_control` (clé `mode` seulement) et `set_mode` (avec `controller`) ; entités `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` (`load_power`, `on_slot_active`, `routing_power_threshold` lues si elles existent).
+- ha-routeur-f1atb ≥ 1.1.0 (domaine `f1atb_routeur`) : services `set_external_control` (clé `mode` seulement) et `set_mode` (avec `controller`) ; entités `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` (`force_opening`, `load_power`, `on_slot_active`, `routing_power_threshold` lues si elles existent).
 
 Les clés techniques de SEE (entités, valeurs, attributs, services) sont en anglais ; les noms affichés sont traduits.
 

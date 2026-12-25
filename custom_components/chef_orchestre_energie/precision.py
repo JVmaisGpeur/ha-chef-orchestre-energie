@@ -30,7 +30,7 @@ from .const import (
     PROFILES,
     SNOW_ACTIONS,
 )
-from .consumption import WEEKDAY, day_type, fill_missing_hours, replay_hours
+from .consumption import day_type, fill_missing_hours, replay_hours
 from .forecast import (
     SMOOTH_READS,
     Blend,
@@ -51,18 +51,6 @@ from .forecast import (
     replay_need,
     shaded_hours,
     smoothed,
-)
-from .usage import (
-    DONE,
-    EVENING_HOURS,
-    LEARN_DAYS,
-    SOURCE_ANNOUNCED,
-    SOURCE_PROFILE,
-    Evening,
-    Usages,
-    apply as apply_usage,
-    learn as learn_usage,
-    target_day,
 )
 from .snow import (
     DEFAULT_ORDER,
@@ -115,9 +103,6 @@ class PrecisionMixin:
     def _precision_init(self) -> None:
         self.journal = Journal()
         self.snow = SnowTracker()
-        self.usages = Usages()
-        self.evenings: dict[str, Evening] = {}
-        self.evening_need: float | None = None
         self.camera_zones: list[Zone] = []
         self.confidence_info: Confidence | None = None
         self.margin_info: Margin | None = None
@@ -144,7 +129,6 @@ class PrecisionMixin:
         self.journal = Journal(data.get("journal"))
         self.snow = SnowTracker.load(data.get("snow"))
         self.camera_zones = [z for z in (Zone.load(d) for d in data.get("camera_zones") or []) if z]
-        self.usages = Usages(data.get("usages"))
         self.solar_reads = {k: dict(v) for k, v in (data.get("solar_reads") or {}).items() if isinstance(v, dict)}
 
     def _precision_dump(self) -> dict:
@@ -152,7 +136,6 @@ class PrecisionMixin:
             "journal": self.journal.dump(),
             "snow": self.snow.dump(),
             "camera_zones": [z.dump() for z in self.camera_zones],
-            "usages": self.usages.dump(),
             "solar_reads": self.solar_reads,
         }
 
@@ -274,60 +257,6 @@ class PrecisionMixin:
             self._record_evening(steps, now, periods)
         return self.margin_info.fraction
 
-    def _apply_usages(self, steps: list[Step], battery: Battery, now: datetime, margin_fraction: float) -> None:
-        """U2 : après le journal et la marge, ajoute les usages annoncés au plan."""
-        today = dt_util.as_local(now).date()
-        self.usages.prune(today)
-        local = [dt_util.as_local(st.start) for st in steps]
-        step_h = (steps[1].start - steps[0].start).total_seconds() / 3600 if len(steps) > 1 else 0.25
-        self.evenings = {}
-        for key, ann in self.usages.plans.items():
-            self.evenings[key] = apply_usage(
-                steps, local, date.fromisoformat(key), ann, self.usages.learned,
-                margin_fraction, battery.max_discharge_w, step_h,
-            )
-            # N2d (v1.4.9) : la journée reste comparable, sans l'énergie annoncée. La quantité
-            # annoncée en entier : la part ajoutée au plan (extra_kwh) retombe à 0 une fois le
-            # soir passé, et la prévision du soir, enregistrée avant les annonces, n'en a rien.
-            self.journal.set_extra_real(date.fromisoformat(key), self.evenings[key].asked_kwh)
-        day = today if any(
-            t.date() == today and t.hour >= EVENING_HOURS.start and not st.off_peak for t, st in zip(local, steps)
-        ) else today + timedelta(days=1)
-        self.evening_need = round(sum(
-            max(0.0, st.consumption_kwh - st.solar_kwh)
-            for t, st in zip(local, steps)
-            if t.date() == day and t.hour >= EVENING_HOURS.start and not st.off_peak
-        ), 2)
-        self.evening_day = day
-
-    def usage_attributes(self) -> dict[str, Any]:
-        now = dt_util.now()
-        day = getattr(self, "evening_day", None)
-        ev = self.evenings.get(day.isoformat()) if day else None
-        plans = {}
-        for when in ("today", "tomorrow"):
-            e = self.evenings.get(target_day(now, when).isoformat())
-            if e is not None and e.state != DONE:
-                plans[when] = {"kwh": e.asked_kwh, "state": e.state, "capped": e.capped}
-        return {
-            "evening_need_kwh": self.evening_need,
-            "evening_extra_kwh": ev.extra_kwh if ev else 0.0,
-            "evening_source": SOURCE_ANNOUNCED if ev else SOURCE_PROFILE,
-            "evening_power_capped": bool(ev and ev.capped),
-            "usage_plans": plans,
-            "usage_learned_kwh": self.usages.learned.kwh,
-            "usage_learned": self.usages.learned.known,
-        }
-
-    async def async_plan_usage(self, when: str, kwh: float | None, power_w: float | None, cancel: bool) -> None:
-        day = target_day(dt_util.now(), when)
-        if cancel:
-            self.usages.cancel(day)
-        else:
-            self.usages.announce(day, kwh, power_w)
-        self._save()
-        await self.async_update_plan()
-
     def _record_evening(self, steps: list[Step], now: datetime, periods) -> None:
         tomorrow = (now + timedelta(days=1)).date()
         day_steps = [st for st in steps if dt_util.as_local(st.start).date() == tomorrow]
@@ -357,15 +286,6 @@ class PrecisionMixin:
     def _precision_learn(self, consumption: dict[datetime, float], solar: dict[datetime, float] | None, end: datetime) -> None:
         """La nuit : le réel des journées passées, puis niveau, ombres et confiance."""
         today = dt_util.as_local(end).date()
-        # v1.4.5 (U2) : soirs de semaine complets des 28 derniers jours
-        evenings: dict[date, dict[int, float]] = defaultdict(dict)
-        for ts, v in consumption.items():
-            lt = dt_util.as_local(ts)
-            if lt.hour in EVENING_HOURS and day_type(lt.date()) == WEEKDAY and 0 < (today - lt.date()).days <= LEARN_DAYS:
-                evenings[lt.date()][lt.hour] = max(0.0, v)
-        self.usages.learned = learn_usage(
-            [[e[h] for h in EVENING_HOURS] for e in evenings.values() if len(e) == len(EVENING_HOURS)]
-        )
         cons_days = _hours_by_day(consumption)
         sol_days = _hours_by_day(solar) if solar is not None else {}
         # D6 (v1.4.8) : réel relu dans les statistiques pour les journées migrées
@@ -384,7 +304,6 @@ class PrecisionMixin:
                 consumption_hours=cons_days.get(d),
                 solar_hours=sol_days.get(d) if solar is not None else None,
                 snow=self.snow.is_snow_day(d),
-                announced=self.usages.was_announced(d),
             )
         # N2e (v1.4.9) : prévisions effacées par une migration, rejouées sur les seules
         # données d'avant chaque journée

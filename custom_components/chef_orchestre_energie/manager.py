@@ -173,10 +173,9 @@ from .planner import (
     Settings,
     Step,
     apply_full_charge,
-    compute_plan_with_reserve,
+    compute_plan,
     peak_need,
     red_hold_floors,
-    reserve_at,
     daylight_overflow,
     import_limit_w,
     spread_power_w,
@@ -185,6 +184,7 @@ from .planner import (
 from .messenger import Messenger
 from .messages import message_kind
 from .precision import PrecisionMixin
+from .storage_control import StorageMixin
 from .soc_keeper import VERSION as KEEPER_VERSION, SocKeeper, Target
 from .timeline import (
     RED,
@@ -204,7 +204,7 @@ _LOGGER = logging.getLogger(__name__)
 STEP = timedelta(minutes=STEP_MINUTES)
 
 
-class Orchestrator(PrecisionMixin):
+class Orchestrator(StorageMixin, PrecisionMixin):
     """Un Chef d'orchestre par entrée de configuration."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -329,6 +329,8 @@ class Orchestrator(PrecisionMixin):
         self.ev_charges: list[dict[str, Any]] = []
         # v1.4.2 : journal, confiance, marge automatique, ombres, neige
         self._precision_init()
+        # v1.6.0 : réserve, niveaux, puissances et forçages de la carte
+        self._storage_init()
         # v1.5.0 : conseil du matin, bilan du mois, dérive, canaux, IA
         self.last_month_savings: dict[str, Any] | None = None
         self.messenger = Messenger(self)
@@ -383,6 +385,8 @@ class Orchestrator(PrecisionMixin):
             self._excluded_pending()
         await self._async_release()
         await self._async_release_routers()
+        for dev in list(self.opening_memo):
+            await self._async_restore_opening(dev)
         await self._store.async_save(self._dump())
 
     def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
@@ -418,10 +422,12 @@ class Orchestrator(PrecisionMixin):
             self.profile_name = data["profile"]
         if seen.get(CONF_GAIN_THRESHOLD) == self.cfg[CONF_GAIN_THRESHOLD] and "gain_threshold" in data:
             self.gain_threshold = float(data["gain_threshold"])
-        if seen.get(CONF_RESERVE_SOC) == self.cfg[CONF_RESERVE_SOC] and "reserve_soc" in data:
+        if "reserve_soc" in data:
             self.reserve_soc = float(data["reserve_soc"])
         self.keeper = SocKeeper(data.get("keeper"))
-        self.keeper.reserve_setting = self.reserve_soc
+        # Garde-fou R2 : dernière réserve que les versions d'avant la 1.6.0 ont pu écrire
+        self.keeper.reserve_setting = float(data.get("old_reserve_soc", self.reserve_soc))
+        self._storage_restore(data)
         stored_eff = data.get("measured_efficiency")
         # v1.3.6 mesurait dans le pack (98 %) : une valeur hors bornes n'est pas reprise (C0)
         self.measured_efficiency = stored_eff if within_efficiency_bounds(stored_eff) else None
@@ -462,11 +468,11 @@ class Orchestrator(PrecisionMixin):
             "profile": self.profile_name,
             "gain_threshold": self.gain_threshold,
             "reserve_soc": self.reserve_soc,
+            "old_reserve_soc": self.keeper.reserve_setting,
             "keeper": self.keeper.dump(),
             "options_seen": {
                 CONF_PROFILE: self.cfg[CONF_PROFILE],
                 CONF_GAIN_THRESHOLD: self.cfg[CONF_GAIN_THRESHOLD],
-                CONF_RESERVE_SOC: self.cfg[CONF_RESERVE_SOC],
             },
             "measured_efficiency": self.measured_efficiency,
             "solar_factor": self.solar_factor,
@@ -487,6 +493,7 @@ class Orchestrator(PrecisionMixin):
             "fc_notified": self._fc_notified,
             "controller": CONTROLLER_NAME,
             **self._precision_dump(),
+            **self._storage_dump(),
             **self.messenger.dump(),
             "last_month_savings": self.last_month_savings,
         }
@@ -589,12 +596,6 @@ class Orchestrator(PrecisionMixin):
     def battery_piloted(self) -> bool:
         return self.auto_control and self.battery_control
 
-    async def async_set_reserve_soc(self, value: float) -> None:
-        self.reserve_soc = max(0.0, min(50.0, float(value)))
-        self.keeper.reserve_setting = self.reserve_soc
-        self._save()
-        await self.async_update_plan()
-
     # ------------------------------------------------------------ R2 (v1.3.6) : réglage de l'utilisateur
     def _min_soc_entities(self) -> list[str]:
         return [v["min_soc"] for v in self.unit_soc.values() if v.get("min_soc")]
@@ -602,7 +603,7 @@ class Orchestrator(PrecisionMixin):
     async def _async_migrate_keeper(self) -> None:
         """Migration v1.3.6 : SOC min mémorisé égal à la réserve alors que rien n'est posé."""
         keeper = self.keeper
-        keeper.reserve_setting = self.reserve_soc
+        old_reserve = keeper.reserve_setting or 0.0
         if keeper.version >= KEEPER_VERSION or not self.e2_ok:
             return
         now = dt_util.now()
@@ -610,26 +611,24 @@ class Orchestrator(PrecisionMixin):
         histories = {}
         for eid in entities:
             memo = keeper.memo.get(eid)
-            if memo is not None and abs(memo - self.reserve_soc) <= 0.5 and eid in keeper.last_write:
+            if memo is not None and abs(memo - old_reserve) <= 0.5 and eid in keeper.last_write:
                 histories[eid] = await src.async_number_history(self.hass, eid, now - timedelta(days=10), now)
-        fixes = keeper.migrate(entities, histories, self.reserve_soc)
-        reserve = self.reserve_now(now)
+        fixes = keeper.migrate(entities, histories, old_reserve)
         for eid, value in fixes:
             if value is None:
                 _LOGGER.warning(
                     "SOC min de %s : la valeur mémorisée (%s %%) est celle de la réserve et l'historique ne "
                     "donne pas la valeur d'avant ; choisissez-la dans Réparations",
-                    eid, f"{self.reserve_soc:g}",
+                    eid, f"{old_reserve:g}",
                 )
                 continue
             _LOGGER.warning(
                 "SOC min de %s : la mémoire de la v1.3.5 gardait la réserve (%s %%) ; "
                 "le réglage de l'utilisateur retrouvé (%s %%) est rendu à la batterie",
-                eid, f"{self.reserve_soc:g}", f"{value:g}",
+                eid, f"{old_reserve:g}", f"{value:g}",
             )
-            if reserve is None:
-                await self._set_soc_entity(eid, value)
-                keeper.last_write[eid] = now.isoformat()
+            await self._set_soc_entity(eid, value)
+            keeper.last_write[eid] = now.isoformat()
         self._keeper_report()
         self._save()
 
@@ -667,7 +666,7 @@ class Orchestrator(PrecisionMixin):
                     translation_key="user_min_reserve",
                     translation_placeholders={
                         "entities": ", ".join(self._entity_name(e) for e in suspect),
-                        "reserve": f"{self.reserve_soc:g}",
+                        "reserve": f"{self.keeper.reserve_setting or 0:g}",
                     },
                     data={"entry_id": self.entry.entry_id},
                 )
@@ -681,10 +680,9 @@ class Orchestrator(PrecisionMixin):
     async def async_set_user_min_soc(self, value: float) -> None:
         """Réparation « SOC min de l'utilisateur égal à la réserve » : la valeur choisie devient le réglage."""
         value = max(0.0, min(50.0, float(value)))
-        reserve = self.reserve_now()
         now = dt_util.now()
         for eid in list(self.keeper.suspect):
-            if self.keeper.set_user(eid, value, src.state_float(self.hass, eid)) and reserve is None:
+            if self.keeper.set_user(eid, value, src.state_float(self.hass, eid)):
                 if await self._set_soc_entity(eid, value):
                     self.keeper.last_write[eid] = now.isoformat()
         _LOGGER.info("SOC min de l'utilisateur choisi dans Réparations : %s %%", f"{value:g}")
@@ -784,6 +782,7 @@ class Orchestrator(PrecisionMixin):
             self.hass, BATTERY_DOMAIN, CEILING_KEYS, device_id=self.cfg[CONF_BATTERY_DEVICE]
         )
         self.ceilings_ok = all(k in self.ceiling_entities for k in CEILING_KEYS)
+        self._storage_sources()
         # v1.4.0 : provenance (Zendure ≥ 1.7.0) et usure de la Rentabilité solaire, facultatives
         self.provenance = src.provenance_entities(self.hass, self.cfg[CONF_BATTERY_DEVICE], self.units)
         self.provenance_ok = all(self.provenance.get(k) for k in PROVENANCE_REQUIRED)
@@ -1009,6 +1008,10 @@ class Orchestrator(PrecisionMixin):
         self._lock_busy = True
         self._replan = False
         try:
+            await self._async_step_forces(dt_util.now())
+        except Exception:  # noqa: BLE001 - un forçage ne doit jamais arrêter le pilotage
+            _LOGGER.exception("Suivi des forçages impossible")
+        try:
             self.plan = await self._async_compute()
         except Exception:  # noqa: BLE001 - le pilotage ne doit jamais planter HA
             _LOGGER.exception("Calcul du plan impossible")
@@ -1071,6 +1074,8 @@ class Orchestrator(PrecisionMixin):
         self._remember_solar(periods)
 
         battery = self._battery()
+        if battery is not None:
+            battery = self._limit_battery(battery)  # v1.6.0 : puissances maximales voulues
         kva = self._subscribed_kva()
         self.subscribed_kva = kva
         if battery is None:
@@ -1110,7 +1115,6 @@ class Orchestrator(PrecisionMixin):
             st.loads_w = self._loads_w(st.start, now)
         # v1.4.2 : journal du soir (Q1) et marge automatique du jour visé (Q3)
         prudence = self._precision_plan_inputs(steps, battery, now, periods)
-        self._apply_usages(steps, battery, now, prudence)  # v1.4.5 (U2) : « Je cuisine »
         self._apply_ev(steps, battery, now, prudence)  # v1.4.11 : charges de voiture connues
         red_hold = self._red_hold(steps, resp or {}, battery, prudence, now)  # v1.4.8 (D4)
         settings = Settings(
@@ -1206,25 +1210,8 @@ class Orchestrator(PrecisionMixin):
                     out.append(Target(eid, kind, src.state_float(self.hass, eid), lo, hi, level))
         return out
 
-    def reserve_now(self, now: datetime | None = None) -> float | None:
-        """R1 : réserve en vigueur maintenant (heures creuses d'une nuit non rentable), sinon None."""
-        return reserve_at(self.plan, now or dt_util.now())
-
-    def applied_min_soc(self, reserve: float | None) -> float | None:
-        """SOC min en vigueur : celui de l'utilisateur, ou la réserve posée cette nuit.
-
-        Valeur réellement posée (moyenne des batteries) : une batterie déjà sous la
-        réserve garde son niveau, et rien n'est écrit si elle est au SOC min.
-        """
-        user = self.user_soc.get("min")
-        if reserve is None:
-            return user
-        mins = {v.get("min_soc") for v in self.unit_soc.values()}
-        posed = [v for eid, v in self.keeper.applied.items() if eid in mins]
-        return round(sum(posed) / len(posed), 1) if posed else user
-
     def _plan_with_soc_rules(self, steps, battery: Battery, settings, override) -> Plan:
-        """Plan avec la réserve de SOC min (E2) et la règle du SOC max (D5).
+        """Plan avec la réserve voulue (v1.6.0) et la règle du SOC max (D5).
 
         La simulation part toujours des réglages de l'utilisateur (mémorisés), et
         non des valeurs que le Chef d'orchestre a lui-même écrites.
@@ -1232,15 +1219,17 @@ class Orchestrator(PrecisionMixin):
         self.keeper.new_plan()
         now = dt_util.now()
         calibrating = bool(self.calibrating_units)
+        settings = self._storage_settings(settings, calibrating)
         if not self.e2_ok:
             self.full_charge = False
-            plan = compute_plan_with_reserve(steps, battery, settings, override, None)
+            plan = compute_plan(steps, battery, settings, override)
             action = self._decide_full_charge(
                 now, daylight_overflow(plan) >= battery.capacity_kwh * 0.05, plan.window_end
             )
             if action == ACTION_TONIGHT and override is None:
-                plan = self._plan_tonight_full(steps, battery, settings, None)
+                plan = self._plan_tonight_full(steps, battery, settings)
             self._apply_chosen_charge(plan, steps, battery, settings, now)
+            self._apply_force_to_plan(plan, steps, battery, settings, now)
             return plan
         mins, maxs = [], []
         for t in self._soc_targets():
@@ -1252,8 +1241,7 @@ class Orchestrator(PrecisionMixin):
         self.user_soc = {"min": user_min, "max": user_max}
         base = replace(battery, soc_min=user_min, soc_max=user_max, grid_soc_max=user_max)
         # Pendant une calibration : pas de réserve, SOC max à 100 % (N3, d'après le support Zendure)
-        reserve = None if calibrating else self.reserve_soc
-        plan = compute_plan_with_reserve(steps, base, settings, override, reserve)
+        plan = compute_plan(steps, base, settings, override)
         self.full_charge = wants_full_charge(plan)
         # N3 : le soleil suffit-il à monter à 100 % sans réseau ?
         need = battery.capacity_kwh * max(0.0, 100.0 - user_max) / 100
@@ -1261,29 +1249,28 @@ class Orchestrator(PrecisionMixin):
         action = self._decide_full_charge(now, sunny, plan.window_end)
         if action == ACTION_TONIGHT and override is None:
             full = replace(base, soc_max=100.0, grid_soc_max=100.0)
-            plan = self._plan_tonight_full(steps, full, settings, reserve)
+            plan = self._plan_tonight_full(steps, full, settings)
             self.full_charge = True
         elif action in (ACTION_SUN, ACTION_NOW) or calibrating or (self.full_charge and user_max < 100):
             self.full_charge = True
             full = replace(base, soc_max=100.0)
-            plan = compute_plan_with_reserve(steps, full, settings, override, reserve)
+            plan = compute_plan(steps, full, settings, override)
         self._apply_chosen_charge(plan, steps, base, settings, now)
+        self._apply_force_to_plan(plan, steps, base, settings, now)
         self._save()
         return plan
 
-    def _plan_tonight_full(self, steps, battery: Battery, settings, reserve) -> Plan:
+    def _plan_tonight_full(self, steps, battery: Battery, settings) -> Plan:
         """Charge complète de cette nuit, à la puissance choisie (v1.4.12).
 
         Demandée par l'utilisateur : sa puissance est respectée, et le plan dit si la charge ne
         finira pas en heures creuses. Automatique : pleine puissance si la sienne ne suffit pas."""
         charge = Override("charge", 100.0)
         self.fc_power_w = self.full_charge_power_w
-        plan = compute_plan_with_reserve(
-            steps, battery, replace(settings, charge_cap_w=self.fc_power_w), charge, reserve
-        )
+        plan = compute_plan(steps, battery, replace(settings, charge_cap_w=self.fc_power_w), charge)
         if self.fc_power_w is not None and plan.may_not_finish and self.fullcharge.request != "tonight":
             self.fc_power_w = None
-            plan = compute_plan_with_reserve(steps, battery, settings, charge, reserve)
+            plan = compute_plan(steps, battery, settings, charge)
         return plan
 
     def _apply_chosen_charge(self, plan: Plan, steps, battery: Battery, settings, now: datetime) -> None:
@@ -1469,6 +1456,20 @@ class Orchestrator(PrecisionMixin):
     async def _control_tick(self, _now=None) -> None:
         await self._async_accumulate_savings()
         await self._async_check_end_of_window()
+        # v1.6.0 : retour du niveau maximum à 100 %, départ ou fin d'un forçage
+        now = dt_util.now()
+        if self.levels.expire(now):
+            self._save()
+            await self.async_update_plan()
+            return
+        try:
+            forced = await self._async_step_forces(now)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Suivi des forçages impossible")
+            forced = False
+        if forced:
+            await self.async_update_plan()
+            return
         if self._observe_full_charge(dt_util.now()):
             await self.async_update_plan()
             return
@@ -1513,6 +1514,9 @@ class Orchestrator(PrecisionMixin):
         if self.auto_control:
             await self._async_control_routers(now)
         await self._async_control_battery(now)
+        await self._async_sync_peak(release=not self.battery_piloted)
+        await self._async_check_openings()
+        await self._async_notify_forces()
         if self._soc_checked != now:
             await self._async_finish_restore(now)
         self._keeper_report()
@@ -1538,10 +1542,11 @@ class Orchestrator(PrecisionMixin):
         plan = self.plan
         if not self.battery_piloted or plan is None or not self.sources_ok:
             return
-        if plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED):
+        force = self.battery_forced  # v1.6.0 : « Charger la batterie », prioritaire
+        if plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED) and force is None:
             return  # aucune commande : la batterie garde son dernier mode
         mode = plan.mode_at(now)
-        if self.fc_action == ACTION_NOW:
+        if self.fc_action == ACTION_NOW or force is not None:
             mode = MODE_GRID_CHARGE  # charge complète demandée tout de suite (N3)
         if mode is None:
             return
@@ -1555,7 +1560,7 @@ class Orchestrator(PrecisionMixin):
                 mode = MODE_SMART_CHARGE  # ne décharge plus, stocke encore un éventuel surplus
         night = plan.window_end.isoformat() if plan.window_end else None
         if mode == MODE_GRID_CHARGE:
-            if self.fc_action != ACTION_NOW:  # une charge de jour n'avance pas celle de la nuit
+            if self.fc_action != ACTION_NOW and force is None:  # une charge de jour n'avance pas celle de la nuit
                 self._charging_night = night
         elif (
             plan.state == PLAN_CHARGE
@@ -1580,6 +1585,8 @@ class Orchestrator(PrecisionMixin):
         if mode == MODE_GRID_CHARGE:
             await self._set_number("import_limit", self.import_limit)
             target = 100.0 if self.fc_action in (ACTION_NOW, ACTION_TONIGHT) else plan.target_soc
+            if force is not None:
+                target = force.target
             await self._set_number("charge_target_soc", target)
         if current != mode:
             st = self.hass.states.get(select_id) if select_id else None
@@ -1592,12 +1599,12 @@ class Orchestrator(PrecisionMixin):
         await self._async_declare(True, now)
 
     async def _async_apply_soc(self, plan: Plan, now: datetime) -> None:
-        """Réserve de SOC min et SOC max à 100 % (E2), batterie par batterie."""
+        """SOC max à 100 % (D5) et retour aux réglages de l'utilisateur, batterie par batterie."""
         if not self.e2_ok:
             return
         self._soc_checked = now
         before = copy.deepcopy(self.keeper.dump())
-        writes = self.keeper.writes(self._soc_targets(), now, reserve_at(plan, now), self.full_charge)
+        writes = self.keeper.writes(self._soc_targets(), now, None, self.full_charge)
         for entity_id, value in writes:
             await self._set_soc_entity(entity_id, value)
         if self.keeper.dump() != before:
@@ -1624,6 +1631,9 @@ class Orchestrator(PrecisionMixin):
                         )
                     except Exception as err:  # noqa: BLE001
                         _LOGGER.debug("%s non rendu : %s", eid, err)
+            for eid in self.min_entities.values():
+                await self._write_entity(eid, 0.0)
+        await self._async_sync_peak(release=True)
         self._written.clear()
         self._save()
         await self._async_declare(False, dt_util.now())
@@ -1673,7 +1683,7 @@ class Orchestrator(PrecisionMixin):
         if device_id == self.cfg[CONF_BATTERY_DEVICE]:
             keys += ["operating_mode", "import_limit", "charge_target_soc"]
             if self.ceilings_ok:
-                keys += list(CEILING_KEYS)
+                keys += list(CEILING_KEYS) + list(self.min_entities)
         if self.e2_ok and device_id in self.unit_soc:
             keys += list(UNIT_SOC_KEYS)
         return keys
@@ -1684,7 +1694,7 @@ class Orchestrator(PrecisionMixin):
             return []
         out = [self.battery_entities.get(k) for k in ("operating_mode", "import_limit", "charge_target_soc")]
         if self.ceilings_ok:
-            out += [self.ceiling_entities.get(k) for k in CEILING_KEYS]
+            out += [self.ceiling_entities.get(k) for k in CEILING_KEYS] + list(self.min_entities.values())
         if self.e2_ok:
             for dev in self.units:
                 out += [self.unit_soc.get(dev, {}).get(k) for k in UNIT_SOC_KEYS]
@@ -1746,7 +1756,7 @@ class Orchestrator(PrecisionMixin):
 
     async def _write_key(self, key: str, value: float, now: datetime, *, delta: float) -> None:
         """Écrit un plafond Zendure s'il a assez changé (jamais en flash côté Zendure)."""
-        eid = self.ceiling_entities.get(key)
+        eid = self.ceiling_entities.get(key) or self.min_entities.get(key)
         if eid is None:
             return
         last = self._written.get(key)
@@ -1774,6 +1784,7 @@ class Orchestrator(PrecisionMixin):
         maxc = self._entity_max(self.ceiling_entities.get("charge_power_limit"))
         maxd = self._entity_max(self.ceiling_entities.get("discharge_power_limit"))
         self.excluded_w = self._excluded_power_w()
+        lv, force, hold = self.levels, self.battery_forced, self._update_level_hold()
         try:
             if maxc is not None:
                 value = maxc if ceiling is None else min(maxc, ceiling)
@@ -1782,9 +1793,20 @@ class Orchestrator(PrecisionMixin):
                     value = min(value, spread)
                 if self._battery_mode == MODE_GRID_CHARGE and self.fc_power_w is not None:
                     value = min(value, self.fc_power_w)  # v1.4.12 : puissance choisie
+                if force is not None:
+                    value = min(maxc, force.power_w or maxc)
+                elif hold:
+                    value = 0.0  # v1.6.0 : niveau maximum voulu atteint
+                else:
+                    value = min(value, lv.charge_power_max or value)
                 await self._write_key("charge_power_limit", round(value / 10) * 10, now, delta=100)
             if maxd is not None:
-                await self._write_key("discharge_power_limit", 0.0 if no_discharge else maxd, now, delta=1)
+                value = 0.0 if no_discharge else min(maxd, lv.discharge_power_max or maxd)
+                await self._write_key("discharge_power_limit", value, now, delta=1)
+            for key in self.min_entities:
+                # Batterie sous son SOC minimum : tout le soleil compte, même une petite puissance
+                value = 0.0 if self.below_min and key == "charge_power_min" else getattr(lv, key) or 0.0
+                await self._write_key(key, value, now, delta=1)
             await self._write_key("excluded_power", round(self.excluded_w / 10) * 10, now, delta=50)
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Plafonds Zendure non écrits : %s", err)
@@ -1802,6 +1824,7 @@ class Orchestrator(PrecisionMixin):
             or plan.target_soc is None
             or plan.window_end is None
             or self.fc_action in (ACTION_NOW, ACTION_TONIGHT)
+            or self.battery_forced is not None
         ):
             return None
         cap = src.state_float(self.hass, self.battery_entities.get("usable_capacity"))
@@ -1873,6 +1896,11 @@ class Orchestrator(PrecisionMixin):
         surplus = self.tomorrow_surplus_kwh
         range_kwh = self._battery_range_kwh or 0.0
         self.router_spare = self._plan_spare(now)
+        # v1.6.0 : puissance maximale voulue, niveau maximum atteint, batterie sous son minimum
+        maxc = min(maxc, self.levels.charge_power_max or maxc)
+        full = (missing is not None and missing <= 0.05) or self.level_hold
+        if self.below_min:
+            priority, full, self.router_spare = "battery_first", False, None
         status = []
         for r in self.routers:
             dev = r["device_id"]
@@ -1900,7 +1928,14 @@ class Orchestrator(PrecisionMixin):
                 if live != OUTLOOK_HEAT:
                     self._router_heat_done[dev] = w["start"]  # ballon chaud : fenêtre terminée
                 force_heat = live == OUTLOOK_HEAT and self._router_heat_done.get(dev) != w["start"]
-            if piloted:
+            asked = self._water_decision(dev) if piloted else None  # v1.6.0 : « Chauffer l'eau »
+            if asked is not None:
+                self.router_decisions[dev] = asked
+                reason = asked.reason
+                if asked.force:
+                    await self._async_apply_opening(dev)
+                await self._async_router_apply(dev, asked, now)
+            elif piloted:
                 dec = self.router_logic.setdefault(dev, RouterLogic()).step(
                     RouterInputs(
                         now=now,
@@ -1911,7 +1946,7 @@ class Orchestrator(PrecisionMixin):
                         on_slot=on_slot,
                         battery_w=bat_w,
                         max_charge_w=maxc,
-                        all_full=missing is not None and missing <= 0.05,
+                        all_full=full,
                         grid_export=grid is not None and grid < -30,
                         soc=soc,
                         summer_soc=float(self.cfg[CONF_SUMMER_SOC]),

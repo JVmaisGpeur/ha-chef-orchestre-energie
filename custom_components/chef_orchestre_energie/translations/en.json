@@ -20,14 +20,12 @@
         "data": {
           "gain_threshold": "Profitability threshold",
           "efficiency": "Battery round-trip efficiency",
-          "reserve_soc": "Reserve when charging is not profitable",
           "night_on_battery": "Night on battery to make room for the sun",
           "night_reserve": "Night-time reserve kept on top of tomorrow's need"
         },
         "data_description": {
           "gain_threshold": "The battery only charges off-peak if each kWh given back earns at least this amount (0.02 by default).",
           "efficiency": "85 % by default, then learned over 30 days from the battery counters.",
-          "reserve_soc": "Min SOC applied to the batteries during the off-peak hours of a night that is not profitable (50 % by default). At peak hours the batteries always go down to your own min SOC. Your own settings come back at the end of the off-peak hours, as soon as it is profitable, or when control is turned off.",
           "night_on_battery": "During off-peak hours (at night, and the whole weekend with some offers), the batteries power the house only by what the expected sun would spill over: the surplus that would no longer fit and would go to the grid. Emptying more would mean buying that kWh back from the grid later, with the battery losses and wear. They always keep enough for the next peak hours (plus the margin and the reserve below). In winter the battery therefore keeps its energy; in summer it empties at night by what the sun will refill. On by default.",
           "night_reserve": "Energy always kept in the batteries at the end of a night on battery, on top of the need of the next peak hours (2 kWh by default)."
         }
@@ -69,7 +67,7 @@
       },
       "recap": {
         "title": "Summary",
-        "description": "- Tariffs: {tariff}\n- Battery: {battery}\n- Solar forecast: {solar}\n- Profitability threshold: {threshold} €/kWh, efficiency {efficiency} %, reserve {reserve} %\n- Large loads: {loads}\n- Panel power: {power_sensor}\n- Solar routers: {routers}\n\nEverything can be changed later in Configure.",
+        "description": "- Tariffs: {tariff}\n- Battery: {battery}\n- Solar forecast: {solar}\n- Profitability threshold: {threshold} €/kWh, efficiency {efficiency} %\n- Large loads: {loads}\n- Panel power: {power_sensor}\n- Solar routers: {routers}\n\nEverything can be changed later in Configure.",
         "data": {
           "auto_start": "Turn control on now"
         },
@@ -134,7 +132,6 @@
           "wear": "Battery wear per kWh delivered",
           "gain_threshold": "Profitability threshold",
           "profile": "Caution profile",
-          "reserve_soc": "Reserve when charging is not profitable",
           "night_on_battery": "Night on battery to make room for the sun",
           "night_reserve": "Night-time reserve kept on top of tomorrow's need"
         },
@@ -144,7 +141,6 @@
           "wear": "Battery price ÷ (capacity × announced cycles). 0 to ignore.",
           "gain_threshold": "A night grid charge only happens if each kWh returned earns at least this much (0.02 by default).",
           "profile": "Safety margin added to the peak-hour need: cautious 20 %, balanced 10 %, economical 0 %.",
-          "reserve_soc": "Min SOC applied during the off-peak hours of a night that is not profitable (50 % by default); at peak hours, your own min SOC.",
           "night_on_battery": "Lets the batteries power the house during off-peak hours only to make room for sun that would otherwise go to the grid.",
           "night_reserve": "Kept on top of the need of the next peak hours (2 kWh by default)."
         }
@@ -437,17 +433,6 @@
         "no": "No"
       }
     },
-    "usage_when": {
-      "options": {
-        "today": "This evening",
-        "tomorrow": "Tomorrow evening"
-      }
-    },
-    "usage_kind": {
-      "options": {
-        "cooking": "Cooking"
-      }
-    },
     "charge_timing": {
       "options": {
         "spread": "Spread from the start of off-peak hours",
@@ -501,6 +486,12 @@
         "monthly": "Report of the past month",
         "drift": "Search for drifting devices"
       }
+    },
+    "forcing_kind": {
+      "options": {
+        "battery": "Battery charge",
+        "water": "Water heating"
+      }
     }
   },
   "entity": {
@@ -528,7 +519,9 @@
               "capacity_short": "Battery too small: energy kept for the most expensive hours",
               "forced_charge": "Charge forced for tonight",
               "forced_idle": "Rest forced for tonight",
-              "missing_data": "Data missing: no command sent"
+              "missing_data": "Data missing: no command sent",
+              "reserve_topup": "Battery below the reserve: topped up off-peak",
+              "below_min": "Battery below its min SOC: raised as soon as off-peak starts"
             }
           },
           "night_on_battery": {
@@ -652,6 +645,9 @@
       },
       "router_control": {
         "name": "Router control {router}"
+      },
+      "reserve": {
+        "name": "Reserve"
       }
     },
     "select": {
@@ -689,10 +685,25 @@
         "name": "Profitability threshold"
       },
       "reserve_soc": {
-        "name": "Reserve if not profitable"
+        "name": "Reserve level"
       },
       "full_charge_power": {
         "name": "Full charge power"
+      },
+      "level_max": {
+        "name": "Maximum charge level"
+      },
+      "charge_power_min": {
+        "name": "Minimum charge power"
+      },
+      "charge_power_max": {
+        "name": "Maximum charge power"
+      },
+      "discharge_power_min": {
+        "name": "Minimum discharge power"
+      },
+      "discharge_power_max": {
+        "name": "Maximum discharge power"
       }
     },
     "binary_sensor": {
@@ -759,8 +770,8 @@
       "description": "At least one battery of the Group is out of the distribution. Plans continue with the others."
     },
     "reserve_unavailable": {
-      "title": "SOC reserve cannot be applied",
-      "description": "SEE cannot find the min SOC and max SOC settings of the batteries. Update ha-zendure-solarflow-local: without them, the 50 % reserve and the switch to 100 % on sunny days are disabled; the rest of the control works."
+      "title": "Min SOC and max SOC settings not found",
+      "description": "SEE cannot find the min SOC and max SOC settings of the batteries. Update ha-zendure-solarflow-local: without them, the switch to 100 % on sunny days and the recovery of a battery below its min SOC are disabled; the rest of the control works."
     },
     "full_charge_late": {
       "title": "Battery full charge overdue",
@@ -840,6 +851,45 @@
     },
     "drift_title": {
       "message": "SEE – drifting device"
+    },
+    "level_order": {
+      "message": "The maximum level must stay above the reserve."
+    },
+    "power_order": {
+      "message": "The minimum power must stay below the maximum power."
+    },
+    "force_bad_time": {
+      "message": "Choose a start time ahead, within the next 7 days."
+    },
+    "force_already_there": {
+      "message": "The requested level or temperature is already reached."
+    },
+    "force_needs_battery_control": {
+      "message": "Turn on automatic control and battery control to start this charge."
+    },
+    "force_needs_router_control": {
+      "message": "Turn on automatic control and router control to start this heating."
+    },
+    "force_no_router": {
+      "message": "No water heater is connected to SEE through a solar router."
+    },
+    "force_no_temperature": {
+      "message": "The tank temperature is not read: SEE could not stop the heating at the right time."
+    },
+    "notify_force_missed_battery": {
+      "message": "The requested battery charge could not start at the chosen time. SEE stays in automatic control: start it again if needed."
+    },
+    "notify_force_missed_water": {
+      "message": "The requested water heating could not start at the chosen time. SEE stays in automatic control: start it again if needed."
+    },
+    "notify_force_stopped_battery": {
+      "message": "The requested battery charge was stopped before the chosen level (level not readable or charge too long). SEE is back in automatic control."
+    },
+    "notify_force_stopped_water": {
+      "message": "The requested water heating was stopped before the chosen temperature (probe or router silent, or heating too long). SEE is back in automatic control."
+    },
+    "notify_force_thermostat": {
+      "message": "The tank no longer heats: its thermostat probably cut off before the requested temperature. SEE is back in automatic control."
     }
   },
   "services": {
@@ -931,36 +981,6 @@
         }
       }
     },
-    "plan_usage": {
-      "name": "Announce an evening usage",
-      "description": "\"I'm cooking\": adds a usage to this evening's or tomorrow evening's need. SEE never charges at peak price: announce it before the night charge.",
-      "fields": {
-        "config_entry_id": {
-          "name": "Instance",
-          "description": "Leave empty for all."
-        },
-        "when": {
-          "name": "When",
-          "description": "This evening or tomorrow evening."
-        },
-        "usage": {
-          "name": "Usage",
-          "description": "Cooking."
-        },
-        "kwh": {
-          "name": "Energy",
-          "description": "Leave empty for the learned amount (1.5 kWh at first)."
-        },
-        "power_w": {
-          "name": "Power",
-          "description": "Optional: above the batteries' power, the grid completes and that share is not stored."
-        },
-        "cancel": {
-          "name": "Cancel",
-          "description": "Removes the announcement for that evening."
-        }
-      }
-    },
     "send_message": {
       "name": "Send a message",
       "description": "Sends right away the morning advice, the report of the past month or the search for drifting devices, through the chosen channels (to try it).",
@@ -972,6 +992,82 @@
         "message": {
           "name": "Message",
           "description": "Message to send."
+        }
+      }
+    },
+    "force_charge": {
+      "name": "Charge the battery",
+      "description": "Charges the battery from the grid up to the chosen level, ahead of automatic control. The subscribed power and the battery limits are still respected.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "target_soc": {
+          "name": "Level",
+          "description": "Charge level to stop at, at most the batteries' max SOC."
+        },
+        "at": {
+          "name": "Start",
+          "description": "Start date and time. Empty: right now."
+        },
+        "power_w": {
+          "name": "Power",
+          "description": "Charging power in watts. Empty: full power. Requires ha-zendure-solarflow-local 1.6.0."
+        }
+      }
+    },
+    "force_heating": {
+      "name": "Heat the water",
+      "description": "Forces the water heater on up to the chosen temperature, ahead of automatic control. Heating waits when the subscribed power is almost reached.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "device_id": {
+          "name": "Router",
+          "description": "Leave empty for the first water heater connected to SEE."
+        },
+        "temperature": {
+          "name": "Temperature",
+          "description": "Water temperature to stop at."
+        },
+        "at": {
+          "name": "Start",
+          "description": "Start date and time. Empty: right now."
+        },
+        "power_w": {
+          "name": "Power",
+          "description": "Approximate heating power in watts. Empty: full power. The router setting is put back to its original value afterwards."
+        }
+      }
+    },
+    "cancel_forcing": {
+      "name": "Cancel a forced action",
+      "description": "Stops or cancels the requested charge or heating. SEE goes back to automatic control.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "what": {
+          "name": "What",
+          "description": "Empty: both."
+        }
+      }
+    },
+    "set_card_devices": {
+      "name": "Card appliances",
+      "description": "Chooses the large appliances shown in the flows of the SEE Energy card, on all your screens.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "devices": {
+          "name": "Appliances",
+          "description": "Power sensors, 4 at most."
         }
       }
     }

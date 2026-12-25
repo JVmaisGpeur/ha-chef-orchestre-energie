@@ -97,50 +97,100 @@ dismiss_solar_notice:
         config_entry:
           integration: chef_orchestre_energie
 
-plan_usage:
+force_charge:
   fields:
     config_entry_id:
       required: false
       selector:
         config_entry:
           integration: chef_orchestre_energie
-    when:
+    target_soc:
       required: true
       selector:
-        select:
-          translation_key: usage_when
-          options:
-            - "today"
-            - "tomorrow"
-    usage:
-      required: false
-      default: "cooking"
-      selector:
-        select:
-          translation_key: usage_kind
-          options:
-            - "cooking"
-    kwh:
-      required: false
-      selector:
         number:
-          min: 0.1
-          max: 20
-          step: 0.1
-          unit_of_measurement: "kWh"
+          min: 10
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    at:
+      required: false
+      selector:
+        datetime:
     power_w:
       required: false
       selector:
         number:
-          min: 100
+          min: 300
           max: 20000
-          step: 100
-          unit_of_measurement: "W"
-    cancel:
+          step: 50
+          mode: box
+          unit_of_measurement: W
+
+force_heating:
+  fields:
+    config_entry_id:
       required: false
-      default: false
       selector:
-        boolean:
+        config_entry:
+          integration: chef_orchestre_energie
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: f1atb_routeur
+    temperature:
+      required: true
+      selector:
+        number:
+          min: 30
+          max: 65
+          step: 1
+          unit_of_measurement: "°C"
+    at:
+      required: false
+      selector:
+        datetime:
+    power_w:
+      required: false
+      selector:
+        number:
+          min: 300
+          max: 20000
+          step: 50
+          mode: box
+          unit_of_measurement: W
+
+cancel_forcing:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    what:
+      required: false
+      selector:
+        select:
+          translation_key: forcing_kind
+          multiple: true
+          options:
+            - "battery"
+            - "water"
+
+set_card_devices:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    devices:
+      required: true
+      selector:
+        entity:
+          domain: sensor
+          device_class: power
+          multiple: true
 
 send_message:
   fields:

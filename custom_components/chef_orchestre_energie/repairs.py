@@ -42,7 +42,7 @@ class UserMinSocFlow(RepairsFlow):
                     )
                 }
             ),
-            description_placeholders={"reserve": f"{orch.reserve_soc:g}"},
+            description_placeholders={"reserve": f"{orch.keeper.reserve_setting or 0:g}"},
         )
 
 

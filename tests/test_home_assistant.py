@@ -261,13 +261,6 @@ async def test_v142_neige_zones_confiance(hass: HomeAssistant) -> None:
     assert orch.snow.answer == "yes" and orch.snow.state == "confirmed"
     assert [z.dump() for z in orch.camera_zones] == [{"x": 10.0, "y": 20.0, "w": 30.0, "h": 25.0, "kind": "panels"}]
 
-    # v1.4.5 : « Je cuisine », annoncé puis annulé
-    await hass.services.async_call(DOMAIN, "plan_usage", {"when": "tomorrow", "kwh": 2}, blocking=True)
-    assert [a.kwh for a in orch.usages.plans.values()] == [2.0]
-    assert orch.usage_attributes()["usage_learned_kwh"] == 1.5
-    await hass.services.async_call(DOMAIN, "plan_usage", {"when": "tomorrow", "cancel": True}, blocking=True)
-    assert not orch.usages.plans
-
     ents = _entites(hass, entry)
     conf = next(e for u, e in ents.items() if u.endswith("_forecast_confidence"))
     assert hass.states.get(conf) is not None
@@ -710,3 +703,107 @@ async def test_v150_anonymisation_derive_et_outils(hass: HomeAssistant, caplog) 
     # API déclarée pour les agents de conversation
     assert any(a.name == "Énergie – SEE" for a in llm.async_get_apis(hass))
     await _decharger(hass, entry)
+
+
+async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
+    """v1.6.0 : réserve, niveaux, puissances, « Charger la batterie » et « Chauffer l'eau »."""
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    from homeassistant.exceptions import ServiceValidationError
+
+    dev = _environnement(hass)
+    reg = er.async_get(hass)
+    bat = hass.config_entries.async_entries("zendure_local")[0]
+    for key, state, attrs in (
+        ("charge_power_limit", "2400", {"max": 2400}), ("discharge_power_limit", "2400", {"max": 2400}),
+        ("excluded_power", "0", {"max": 12000}), ("peak_limit", "0", {"max": 12000, "measured_on": "total"}),
+        ("charge_power_min", "0", {"max": 2400}), ("discharge_power_min", "0", {"max": 2400}),
+    ):
+        ent = reg.async_get_or_create(
+            "number", "zendure_local", f"TESTSN0001_{key}", config_entry=bat, device_id=dev,
+            translation_key=key, suggested_object_id=f"batterie_test_{key}")
+        hass.states.async_set(ent.entity_id, state, attrs)
+    f1 = MockConfigEntry(domain="f1atb_routeur", title="Routeur test", unique_id="ROUTEUR1")
+    f1.add_to_hass(hass)
+    rdev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=f1.entry_id, identifiers={("f1atb_routeur", "ROUTEUR1")}, name="Routeur test").id
+    for key, domain, state, attrs in (
+        ("connected", "binary_sensor", "on", {}), ("control_enabled", "binary_sensor", "on", {}),
+        ("routed_power", "sensor", "0", {"unit_of_measurement": "W"}),
+        ("water_temperature", "sensor", "35", {"unit_of_measurement": "°C"}),
+        ("water_heater_power", "sensor", "2000", {"unit_of_measurement": "W"}),
+        ("force_opening", "number", "100", {"min": 5, "max": 100}),
+    ):
+        ent = reg.async_get_or_create(
+            domain, "f1atb_routeur", f"ROUTEUR1_{key}", config_entry=f1, device_id=rdev,
+            translation_key=key, suggested_object_id=f"routeur_test_{key}")
+        hass.states.async_set(ent.entity_id, state, attrs)
+
+    entry = await _assistant(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "subscribed_kva": 9,
+                        "routers": [{"device_id": rdev, "name": "Ballon", "usage": "water_heater"}]})
+    await hass.async_block_till_done()
+    orch = entry.runtime_data
+    ents = _entites(hass, entry)
+    ent = {k: next(e for u, e in ents.items() if u.endswith(f"_{k}")) for k in (
+        "reserve", "reserve_soc", "level_max", "charge_power_max", "charge_power_min", "auto_control", "night_plan")}
+
+    # Réglages : cohérence vérifiée, valeurs « sans effet »
+    assert hass.states.get(ent["reserve"]).state == "off"
+    assert float(hass.states.get(ent["charge_power_max"]).state) == 2400
+    await hass.services.async_call("number", "set_value", {"entity_id": ent["reserve_soc"], "value": 40}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": ent["reserve"]}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call("number", "set_value", {"entity_id": ent["level_max"], "value": 30}, blocking=True)
+    await hass.services.async_call("number", "set_value", {"entity_id": ent["charge_power_max"], "value": 1500}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call("number", "set_value", {"entity_id": ent["charge_power_min"], "value": 1600}, blocking=True)
+    with pytest.raises(ServiceValidationError):  # pilotage coupé : refus expliqué
+        await hass.services.async_call(DOMAIN, "force_charge", {"target_soc": 80}, blocking=True)
+
+    # À partir d'ici, les commandes envoyées aux autres intégrations sont notées
+    await hass.services.async_call("switch", "turn_on", {"entity_id": ent["auto_control"]}, blocking=True)
+    nombres = async_mock_service(hass, "number", "set_value")
+    modes = async_mock_service(hass, "select", "select_option")
+    routeur = async_mock_service(hass, "f1atb_routeur", "set_mode")
+    prises = async_mock_service(hass, "f1atb_routeur", "set_external_control")
+    hass.states.async_set(
+        "select.batterie_test_operating_mode", "smart",
+        {"options": ["smart", "smart_charge", "grid_charge", "manual", "off"]})
+
+    def ecrit(entite: str) -> list[float]:
+        return [c.data["value"] for c in nombres if c.data["entity_id"] == entite]
+
+    await hass.services.async_call(DOMAIN, "force_charge", {"target_soc": 80, "power_w": 1000}, blocking=True)
+    await hass.async_block_till_done()
+    assert modes[-1].data["option"] == "grid_charge"
+    assert ecrit("number.batterie_test_charge_target_soc")[-1] == 80
+    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1000  # au-dessus de toute autre limite
+    assert ecrit("number.batterie_test_peak_limit")[-1] == 8500  # 95 % de 9 kVA
+    attrs = hass.states.get(ent["night_plan"]).attributes
+    assert attrs["forcing"]["battery"]["running"] and attrs["forcing"]["water"] is None
+    assert attrs["storage"]["reserve_on"] and attrs["heaters"][0]["power_adjustable"]
+
+    await hass.services.async_call(DOMAIN, "force_heating", {"temperature": 50, "power_w": 1000}, blocking=True)
+    await hass.async_block_till_done()
+    assert routeur[-1].data["mode"] == "forced" and prises
+    assert ecrit("number.routeur_test_force_opening") == [50]
+    hass.states.async_set("number.routeur_test_force_opening", "50", {"min": 5, "max": 100})
+
+    # Température et niveau atteints : tout revient comme avant
+    hass.states.async_set("sensor.routeur_test_water_temperature", "50", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.batterie_test_electric_level", "80", {"unit_of_measurement": "%"})
+    await orch._control_tick()
+    await hass.async_block_till_done()
+    assert ecrit("number.routeur_test_force_opening") == [50, 100]
+    assert not orch.forces and routeur[-1].data["mode"] == "off"  # batteries d'abord, gestion automatique
+    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1500  # puissance maximale voulue
+    assert orch.force_last["water"]["reason"] == "done"
+
+    await hass.services.async_call(DOMAIN, "set_card_devices", {"devices": ["sensor.puissance_tableau"]}, blocking=True)
+    assert orch.card_devices == ["sensor.puissance_tableau"]
+    # Intégration arrêtée : la limite posée au compteur est retirée
+    hass.states.async_set("number.batterie_test_peak_limit", "8500", {"max": 12000, "measured_on": "total"})
+    await _decharger(hass, entry)
+    assert ecrit("number.batterie_test_peak_limit")[-1] == 0

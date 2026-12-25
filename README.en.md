@@ -55,7 +55,7 @@ The setup detects the other integrations by itself and never asks again for what
 
 1. **Detection**: integrations found and their versions; Zendure and a solar forecast are required, Tariffs is recommended;
 2. **Sources**: only when there are several choices (two contracts, several batteries, several panel arrays);
-3. **Profitability**: threshold (0.02 €/kWh), efficiency (85 %), reserve when not profitable (50 %);
+3. **Profitability**: threshold (0.02 €/kWh), efficiency (85 %);
 4. **Large loads**: name, power in kW, optional detection sensor;
 5. **Power measurement**: optional panel power sensor;
 6. **Summary**, with control activation.
@@ -85,14 +85,28 @@ During off-peak hours without grid charging (at night, and the whole weekend wit
 
 ### Learning kept across versions
 
-The forecast journal, solar level and shade, and the consumption profile survive updates. The journal is only migrated when its format changes, and whatever can be read again from the statistics is rebuilt. Since v1.4.9: counter jumps (more than 36 kWh in one hour) are ignored and the affected days re-read, a missing hour taking the mean of its neighbours (v1.4.10); a "snow" day still counts when the panels produced at least 80 % of the raw forecast; an "I'm cooking" day still counts, without the announced energy; a day whose forecast was erased by a migration is replayed from the data before that day; the confidence sensor exposes `excluded` (days left out, by reason), shown on the card.
+The forecast journal, solar level and shade, and the consumption profile survive updates. The journal is only migrated when its format changes, and whatever can be read again from the statistics is rebuilt. Since v1.4.9: counter jumps (more than 36 kWh in one hour) are ignored and the affected days re-read, a missing hour taking the mean of its neighbours (v1.4.10); a "snow" day still counts when the panels produced at least 80 % of the raw forecast; an "I'm cooking" day (feature removed in 1.6.0) still counts, without the announced energy; a day whose forecast was erased by a migration is replayed from the data before that day; the confidence sensor exposes `excluded` (days left out, by reason), shown on the card.
 
-### Min and max SOC (reserve)
+### Reserve, maximum level and wanted powers (1.6.0)
 
-- **Non-profitable night**: during **that night's off-peak hours only**, each battery's min SOC is raised to the **reserve** (50 % by default, "Reserve if not profitable" entity) if its own setting is lower. The battery keeps its energy for the next peak hours instead of spending it while the grid is cheap. The reserve is set when the off-peak hours start and lifted when they end: at peak hours the batteries always go down to your own min SOC. A battery already below the reserve keeps its level (the reserve never charges from the grid), and the reserve is never set on a slot more expensive than the off-peak price + the profitability threshold. One set and one lift per night and per battery.
-- **Profitable night**: each battery gets its min SOC back at its exact value.
+These settings are in the "Storage" block of the Energy card, and exist as entities. They **never** touch the batteries' own min or max SOC.
+
+- **Reserve** (Yes / No, and its level): energy you want to keep for the expensive hours. It **is used** at peak hours, or when the home gets close to the contract limit, even off-peak. Below the reserve, SEE tops up **off-peak only**, as late as possible and after counting the expected sun. The value stays from day to day. "No": only the batteries' min SOC counts.
+- **Contract limit**: with the reserve and ha-zendure-solarflow-local ≥ 1.8.0, SEE sets Zendure's "maximum power at the meter" to 95 % of the subscribed power (8,500 W for 9 kVA): the batteries supply the excess. A value you chose in Zendure is never replaced. With three phases, Zendure must measure the connection phase.
+- **Maximum level**: charging stops there and the solar surplus goes to the router or the grid. SEE goes back to 100 % just before the evening off-peak hours (22:55 without any). A full charge or a requested charge goes above it.
+- **Maximum powers**: the batteries never charge or supply more. **Minimum powers**: a smaller surplus or need leaves the battery idle.
+- **Battery below its min SOC**: the sun recharges it first, before the water tank, then the grid as soon as off-peak starts, with or without reserve.
+
+| Offer | Reserve |
+| --- | --- |
+| Peak / off-peak, weekends included | Topped up during the last off-peak night before the peak hours |
+| Tempo | Same every night; a red day may need more than the reserve, SEE then charges what is needed |
+| Single rate, no off-peak hours | Recharged by the sun only, never by the grid |
+
+### Max SOC of the batteries
+
 - **Plenty of sun**: if the solar forecast exceeds what the battery can store under your max SOC, the max SOC goes to 100 % for the day, then back to your value at the start of the next off-peak hours. Grid charging never exceeds your maximum.
-- Your values are remembered by SEE and restored when control is turned off, on restart and when the integration is removed. If you change a SOC during the reserve, the new value is kept. A value given back stays "pending" until the battery shows it: a reserve still displayed (slow Zendure, restart) is never taken for your setting, and the value is sent again at most every 30 minutes. If your remembered min SOC equals the reserve while a reserve was set, SEE keeps your last known setting and reports it in Repairs, where you can choose your value.
+- Your values are remembered by SEE and restored when control is turned off, on restart and when the integration is removed. A value given back stays "pending" until the battery shows it, and is sent again at most every 30 minutes. Before 1.6.0 the reserve was written into the batteries' min SOC: on first start, SEE gives them your setting back.
 - These settings are written to the battery memory: at most one write every 30 minutes, except to restore your values.
 
 While charging, the import limit is `subscribed power × (1 − margin)`, with a margin of at least 10 % (÷ 3 for three-phase). The battery enforces it in real time: if the oven or water heater starts, it reduces its charge immediately.
@@ -104,7 +118,9 @@ While charging, the import limit is `subscribed power × (1 − margin)`, with a
 | Automatic control | Off: no command is sent anymore |
 | Caution profile | Cautious, balanced, economical |
 | Profitability threshold | €/kWh, adjustable live |
-| Reserve if not profitable | Min SOC applied during the off-peak hours of non-profitable nights (0 to 50 %) |
+| Reserve, Reserve level | Keep a minimum of energy or not, and how much (0 to 100 %); kept from day to day |
+| Maximum charge level | Where charging stops today (10 to 100 %); goes back to 100 % by itself before the evening off-peak hours |
+| Minimum and maximum charge and discharge powers | Wanted limits in automatic control; 0 W and the battery's maximum mean "no effect". Minimums need ha-zendure-solarflow-local ≥ 1.9.0 |
 | Panel power | Power drawn, with subscribed power, margin and large-load states as attributes |
 | Night plan | Charge, rest, not profitable, nothing to cover, suspended, missing data; `reason` and `hourly_plan` attributes |
 | Energy to charge, Target state of charge, Charge start | Tonight's plan |
@@ -114,7 +130,7 @@ While charging, the import limit is `subscribed power × (1 − margin)`, with a
 | Power alert | Risk of exceeding the subscribed power |
 | Recalculate | Recomputes the plan |
 
-Services: `chef_orchestre_energie.recalculate` and `chef_orchestre_energie.force_night` (charge or rest imposed for the current night; automatic control resumes the next day).
+Services: `chef_orchestre_energie.recalculate` and `chef_orchestre_energie.force_night` (charge or rest imposed for the current night; automatic control resumes the next day). Since 1.6.0: `force_charge`, `force_heating`, `cancel_forcing` (see "Charge the battery, heat the water") and `set_card_devices` (devices shown by the Energy card).
 
 ## Energy card
 
@@ -122,24 +138,37 @@ Overview card shipped with the integration and loaded by itself. One line is eno
 
 ```yaml
 type: custom:chef-orchestre-energie-card
-show_tariff: true      # current tariff
-show_batteries: true   # batteries
-show_plan: true        # plan for tomorrow
-show_power: true       # panel power
-gauge_warn: 80         # gauge orange (% of the subscribed power)
-gauge_crit: 95         # gauge red
+devices:                      # optional, 4 at most
+  - sensor.example_power      # otherwise: "+ Devices" button of the card
 ```
 
-Blocks are hidden by default, as in the Tariffs card; the visual editor ticks them for you.
+Redesigned in 1.6.0. The former options (`show_tariff`, `gauge_warn`…) are accepted and have no effect: nothing to change in your dashboards.
 
-- **Header**: "Control on / off" switch.
-- **Current tariff**: period, price, next change, price of the other period; button to the Electricity Tariffs card.
-- **Batteries**: group SOC, power, mode ("Driven by SEE" or "Set in the Zendure card"), and for each battery its SOC, power, min and max SOC; button to the Zendure card.
-- **Plan for tomorrow**: profitable, not profitable or paused, expected solar, estimated use, energy to charge, price gap against the threshold, charging slot, applied min SOC; button to the detailed card below.
-- **Panel power**: gauge against the subscribed power, margin before tripping, large loads.
-- **Footer**: access to SEE settings.
+- **Top**: an alert if there is one, the "Automatic control" switch, the current price and its period. With **Tempo**, today's and tomorrow's colour (confirmed, expected or not known yet).
+- **Controls**: "Plan details", "Advice of the day", "Charge the battery", "Heat the water", and the battery and router switches. Each window closes back to the card.
+- **Power now**: the home in the centre, the sun, the grid, the batteries and up to 4 large consumers. Dots get more numerous and faster as the power rises. The chosen devices are kept by SEE: the same on all your screens.
+- **Energy today**: per half hour, by source. The meters come from Home Assistant's Energy dashboard.
+- **Storage**: level, reserve, wanted levels and powers.
+- **Router**: tank temperature, routed power and energy, what SEE does with it and the next expected heating.
 
-Buttons open the other cards in a pop-up. The Energy card never changes the tariff or the battery settings. A block without its source shows a message instead.
+A part without its source stays empty or does not appear (no router, a single battery, an offer without off-peak hours).
+
+## Charge the battery, heat the water (1.6.0)
+
+Two requests that come **before** automatic control, from the card or through a service. SEE keeps the time and the stop: you can close the page, and a restart changes nothing.
+
+- **Charge the battery**: start time, level, power (300 W to the battery's maximum). The card announces the end, the energy and the cost, and warns if it runs outside off-peak hours.
+- **Heat the water** (F1ATB router with a temperature probe): start time, temperature from 30 to 65 °C, power. The power uses the opening of the router's forced mode: it is approximate, and the previous setting is given back at the end. The batteries do not empty into the tank, unless you declared it "powered by the batteries".
+- **Above your requests**: the contract limit (heating waits when the home gets close to it), the battery limits and the tank's thermostat.
+- **End**: level or temperature reached, stop requested, measurement missing for more than 10 minutes, tank thermostat off, or 8 hours of heating. A start missed by more than 2 hours is dropped. Except for a normal end or a cancellation, you are notified. SEE then resumes automatic control.
+
+```yaml
+action: chef_orchestre_energie.force_charge
+data:
+  target_soc: 80
+  at: "2027-01-16 13:00:00"   # optional, otherwise right away
+  power_w: 1500               # optional
+```
 
 ## Detailed plan card
 
@@ -254,7 +283,7 @@ While control is on, it also declares itself to ha-zendure-solarflow-local (≥ 
 SEE reads the other integrations only through their public contracts:
 
 - ha-tarifs-electricite (French keys): `tarifs_electricite.previsions` service, `puissance_souscrite`, `offre`, `prix_actuel`, `tempo_demain` sensors;
-- ha-zendure-solarflow-local (English keys): `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, and per battery `min_soc` and `soc_set` (without them the reserve is disabled with a Repairs alert);
+- ha-zendure-solarflow-local (English keys): `operating_mode`, `import_limit`, `charge_target_soc`, `electric_level`, `usable_capacity`, `available_energy`, `missing_energy`, `battery_power`, `max_charge_power`, `max_discharge_power`, `regulation_state`, and per battery `min_soc` and `soc_set` (without them the max SOC is not raised on sunny days, with a Repairs alert); since 1.8.0 `peak_limit` (contract limit), since 1.9.0 `charge_power_min`, `discharge_power_min`;
 - EV charge tracker (`ev_charge_tracker` domain), if installed, by device and `translation_key`: `en_charge` (attribute `plug_power_entity`), `depart_programme` (≥ 1.5.0; attributes `end_time`, `energy_kwh`, `duration_min`, `power_w`), `energie_restante`, `duree_restante`, `arret_programme`;
 - ha-routeur-f1atb ≥ 1.1.0 (`f1atb_routeur` domain): `set_external_control` (key `mode` only) and `set_mode` (with `controller`) services; `routed_power`, `routed_energy_total`, `water_temperature`, `target_reached`, `connected`, `control_enabled`, `status`, `water_heater_power` entities (`load_power`, `on_slot_active`, `routing_power_threshold` read if present).
 

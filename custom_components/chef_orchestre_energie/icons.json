@@ -61,6 +61,9 @@
       },
       "router_control": {
         "default": "mdi:water-boiler-auto"
+      },
+      "reserve": {
+        "default": "mdi:battery-lock"
       }
     },
     "select": {
@@ -77,6 +80,21 @@
       },
       "reserve_soc": {
         "default": "mdi:battery-lock"
+      },
+      "level_max": {
+        "default": "mdi:battery-arrow-up-outline"
+      },
+      "charge_power_min": {
+        "default": "mdi:battery-charging-low"
+      },
+      "charge_power_max": {
+        "default": "mdi:battery-charging-high"
+      },
+      "discharge_power_min": {
+        "default": "mdi:home-battery-outline"
+      },
+      "discharge_power_max": {
+        "default": "mdi:home-battery"
       }
     },
     "binary_sensor": {
@@ -109,8 +127,17 @@
     "dismiss_solar_notice": {
       "service": "mdi:eye-off-outline"
     },
-    "plan_usage": {
-      "service": "mdi:stove"
+    "force_charge": {
+      "service": "mdi:battery-arrow-up"
+    },
+    "force_heating": {
+      "service": "mdi:water-boiler"
+    },
+    "cancel_forcing": {
+      "service": "mdi:close-circle-outline"
+    },
+    "set_card_devices": {
+      "service": "mdi:home-lightning-bolt"
     }
   }
 }

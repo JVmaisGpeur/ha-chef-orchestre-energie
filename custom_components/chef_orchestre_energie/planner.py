@@ -50,6 +50,8 @@ REASON_CAPACITY_SHORT = "capacity_short"
 REASON_FORCED_CHARGE = "forced_charge"
 REASON_FORCED_IDLE = "forced_idle"
 REASON_MISSING_DATA = "missing_data"
+REASON_RESERVE = "reserve_topup"  # v1.6.0 : complément jusqu'à la réserve voulue
+REASON_BELOW_MIN = "below_min"  # v1.6.0 : batterie sous son SOC minimum
 REASONS = [
     REASON_CHARGE_NEEDED,
     REASON_ENOUGH_ENERGY,
@@ -61,10 +63,16 @@ REASONS = [
     REASON_FORCED_CHARGE,
     REASON_FORCED_IDLE,
     REASON_MISSING_DATA,
+    REASON_RESERVE,
+    REASON_BELOW_MIN,
 ]
 
 SOLAR_MIN_KWH = 0.02  # en dessous, on considère qu'il n'y a pas de soleil sur le pas
 MIN_CHARGE_KWH = 0.1  # en dessous, la charge ne vaut pas la peine
+# v1.6.0 : complément de la réserve lancé à partir de 2 points manquants (pas de petites charges
+# répétées), et batterie sous son minimum remontée 2 points au-dessus
+RESERVE_GAP = 0.02
+BELOW_MIN_MARGIN = 0.02
 # v1.4.6 (C8) : charge étalée dès le début des heures creuses
 CHARGE_LATE, CHARGE_SPREAD = "late", "spread"
 CHARGE_TIMINGS = [CHARGE_SPREAD, CHARGE_LATE]
@@ -128,6 +136,26 @@ class Settings:
     red_hold: list[float | None] | None = None
     # v1.4.12 : puissance de charge au réseau choisie pour la charge complète ; None : pleine puissance
     charge_cap_w: float | None = None
+    # v1.6.0 : réserve voulue (SOC %), jamais écrite dans la batterie ; None : pas de réserve
+    reserve_soc: float | None = None
+    reserve_charging: bool = False  # charge réseau en cours : elle va jusqu'à la réserve
+    # v1.6.0 : niveau où la charge solaire s'arrête (SOC %), jusqu'à `level_max_until`
+    level_max: float | None = None
+    level_max_until: datetime | None = None
+
+
+def _reserve_kwh(b: Battery, s: Settings) -> float:
+    """Réserve voulue, en kWh au-dessus du SOC minimum de la batterie."""
+    if s.reserve_soc is None:
+        return 0.0
+    return max(0.0, b.capacity_kwh * (min(s.reserve_soc, b.grid_cap) - b.soc_min) / 100)
+
+
+def _level_kwh(st: Step, b: Battery, s: Settings) -> float:
+    """Énergie où la charge solaire s'arrête sur ce pas (niveau maximum voulu)."""
+    if s.level_max is None or (s.level_max_until is not None and st.start >= s.level_max_until):
+        return b.range_kwh
+    return min(b.range_kwh, max(0.0, b.capacity_kwh * (s.level_max - b.soc_min) / 100))
 
 
 def _grid_w(b: Battery, s: Settings) -> float:
@@ -169,9 +197,7 @@ class Plan:
     cover_end: datetime | None = None  # fin de la période à couvrir
     charge_end: datetime | None = None
     price_gap: float | None = None  # meilleur écart HP − (HC ÷ rendement + usure), €/kWh
-    reserve_soc: float | None = None  # SOC minimum relevé (E2) si appliqué
-    reserve_from: datetime | None = None  # R1 (v1.3.5) : la réserve ne joue que pendant
-    reserve_until: datetime | None = None  # les heures creuses de la nuit non rentable
+    reserve_soc: float | None = None  # v1.6.0 : réserve voulue par l'utilisateur (SOC %)
     soc_min: float | None = None  # SOC minimum utilisé par la simulation
     soc_max: float | None = None  # SOC maximum utilisé par la simulation
     charge_start: datetime | None = None
@@ -197,6 +223,7 @@ class Plan:
     red_confirmed: bool | None = None
     red_keep_kwh: float | None = None
     full: FullCharge | None = None  # v1.4.12 : charge complète immédiate ou à la date choisie
+    forced: FullCharge | None = None  # v1.6.0 : charge demandée avec « Charger la batterie »
     steps: list[StepPlan] = field(default_factory=list)
 
     def step_at(self, when: datetime) -> StepPlan | None:
@@ -388,7 +415,7 @@ def _simulate(
         net = st.consumption_kwh - st.solar_kwh
         if net < 0:
             stored = min(-net, max_in) * eta
-            e = min(e + stored, e_range)
+            e = max(e, min(e + stored, e_range, _level_kwh(st, b, s)))
         elif profitable[k] and net > 0:
             need = net * (1 + s.safety_margin)
             delivered = min(need, max_out)
@@ -437,6 +464,8 @@ def compute_plan(
     win = find_window(steps)
     if win is None:
         plan = Plan(PLAN_NOTHING_TO_COVER, REASON_NO_OFF_PEAK)
+        plan.soc_min, plan.soc_max = b.soc_min, b.soc_max
+        plan.reserve_soc = s.reserve_soc
         plan.steps = _modes_without_window(steps, b, s, step_h)
         return plan
     ws, we = win
@@ -458,6 +487,7 @@ def compute_plan(
 
     plan = Plan(PLAN_IDLE, REASON_ENOUGH_ENERGY)
     plan.soc_min, plan.soc_max = b.soc_min, b.soc_max
+    plan.reserve_soc = s.reserve_soc
     gaps = [steps[k].price - cost for k in range(cs, ce) if steps[k].price is not None and not steps[k].off_peak]
     plan.price_gap = round(max(gaps), 4) if gaps else None
     plan.window_start = steps[ws].start
@@ -501,6 +531,13 @@ def compute_plan(
 
     e_grid_cap = max(0.0, b.capacity_kwh * (b.grid_cap - b.soc_min) / 100)
     to_store = max(0.0, min(needed - e_we_free, e_range - e_ws, e_grid_cap - e_ws))
+    # v1.6.0 : sous la réserve, on complète au réseau avant la fin des heures creuses, soleil
+    # prévu d'ici là déduit, même si la recharge n'est pas rentable
+    reason = None
+    if override is None and s.reserve_soc is not None:
+        gap = min(_reserve_kwh(b, s) - e_we_free, e_grid_cap - e_ws)
+        if gap >= (0.0 if s.reserve_charging else RESERVE_GAP * b.capacity_kwh) and gap > to_store:
+            to_store, reason = gap, REASON_RESERVE
     if override is not None:
         if override.mode == "idle":
             to_store = 0.0
@@ -511,16 +548,27 @@ def compute_plan(
             e_target = b.capacity_kwh * (target - b.soc_min) / 100
             to_store = max(0.0, e_target - e_ws)
             plan.reason = REASON_FORCED_CHARGE
+    # v1.6.0 : batterie sous son SOC minimum, remontée dès le début des heures creuses
+    below = b.capacity_kwh * (b.soc_min - b.soc) / 100
+    urgent = below > 1e-6 and e_ws <= 1e-6
+    if urgent:
+        below += BELOW_MIN_MARGIN * b.capacity_kwh
+        if below >= to_store:
+            to_store, reason = below, REASON_BELOW_MIN
 
-    if to_store >= MIN_CHARGE_KWH:
+    if to_store >= MIN_CHARGE_KWH or urgent:
         plan.state = PLAN_CHARGE
         if override is None:
-            plan.reason = REASON_CAPACITY_SHORT if plan.capacity_short else REASON_CHARGE_NEEDED
+            plan.reason = reason or (REASON_CAPACITY_SHORT if plan.capacity_short else REASON_CHARGE_NEEDED)
         plan.energy_to_charge_kwh = to_store
         plan.grid_energy_kwh = to_store / eta
         soc_ws = b.soc_min + e_ws / b.capacity_kwh * 100
         plan.target_soc = min(b.grid_cap, math.ceil(soc_ws + to_store / b.capacity_kwh * 100))
+        if reason == REASON_BELOW_MIN:
+            plan.target_soc = min(b.grid_cap, math.ceil(b.soc_min + BELOW_MIN_MARGIN * 100))
         _schedule_charge(plan, steps, ws, we, b, s, step_h)
+        if urgent:
+            plan.charge_start, plan.charge_power_w = steps[ws].start, None
     elif plan.state == PLAN_IDLE and override is None:
         plan.reason = REASON_SOLAR_COVERS if plan.peak_need_kwh < 0.05 else REASON_ENOUGH_ENERGY
     if override is not None and plan.state != PLAN_CHARGE:
@@ -530,7 +578,10 @@ def compute_plan(
         steps[k].consumption_kwh / step_h * 1000 + steps[k].loads_w > s.import_limit_w
         for k in range(ws, we)
     )
-    reserve = plan.state == PLAN_CHARGE or plan.capacity_short
+    # Une charge rentable est gardée pour les heures qui la valent ; la réserve voulue, elle,
+    # sert à toutes les heures pleines (v1.6.0)
+    topup = plan.reason in (REASON_RESERVE, REASON_BELOW_MIN)
+    reserve = (plan.state == PLAN_CHARGE and not topup) or plan.capacity_short
     # P1 : nuit sur batterie, seulement sans charge réseau prévue et sans consigne imposée
     floors = None
     if s.night_on_battery and override is None and plan.state != PLAN_CHARGE:
@@ -538,7 +589,7 @@ def compute_plan(
         # N1 (v1.4.9) : seulement ce que le soleil ferait déborder
         base = _build_steps(plan, steps, worth, reserve, (cs, ce), ws, we, b, s, step_h, None, hold)
         floors = [
-            None if f is None else max(f, r or 0.0)
+            None if f is None else max(f, r or 0.0, _reserve_kwh(b, s))
             for f, r in zip(floors, solar_room_floors(base, b, s))
         ]
         plan.next_peak_need_kwh = peak_need(steps, cs, s, e_range, b.max_discharge_w)
@@ -690,7 +741,9 @@ def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floor
             room = max(0.0, e_range - e)
             if stored > room:
                 overflow = (stored - room) / eta
-            e = min(e + stored, e_range)
+            # v1.6.0 : au niveau maximum voulu, le surplus est laissé (ballon, vente) exprès :
+            # ce n'est pas un débordement qui justifierait de vider la batterie la nuit
+            e = max(e, min(e + stored, e_range, _level_kwh(st, b, s)))
         delivered = 0.0
         if net > 0 and mode == MODE_SMART:
             usable = e - floor if floor is not None else e
@@ -724,11 +777,14 @@ def _build_steps(plan, steps, worth, reserve, cover, ws, we, b, s, step_h, floor
 def _modes_without_window(steps, b, s, step_h) -> list[StepPlan]:
     """Aucune heure creuse à l'horizon (offre Base) : on stocke le solaire et on le rend."""
     out = []
+    # v1.6.0 : la réserve n'est jamais rachetée au réseau ; en dessous, le soleil seul la remplit
+    floor = round(b.soc_min + _reserve_kwh(b, s) / b.capacity_kwh * 100, 1) if s.reserve_soc is not None else None
     for st in steps:
         mode = MODE_SMART
         out.append(
             StepPlan(
-                st.start, mode, b.soc, st.price, st.consumption_kwh, st.solar_kwh, off_peak=st.off_peak
+                st.start, mode, b.soc, st.price, st.consumption_kwh, st.solar_kwh, off_peak=st.off_peak,
+                floor_soc=floor,
             )
         )
     return out
@@ -816,8 +872,9 @@ def apply_full_charge(
     start: datetime,
     power_w: float,
     running_now: bool = False,
+    target_soc: float = 100.0,
 ) -> FullCharge:
-    """Inscrit dans les pas du plan une charge à 100 % qui part à `start`, à `power_w`.
+    """Inscrit dans les pas du plan une charge à `target_soc` qui part à `start`, à `power_w`.
 
     running_now : la charge est déjà en cours (`start` = maintenant).
     Avant elle, rien ne change ; après, les modes prévus restent et le niveau est recalculé.
@@ -827,7 +884,7 @@ def apply_full_charge(
     eta = math.sqrt(min(max(s.efficiency, 0.3), 1.0))
     step = _step_len(steps)
     step_h = step.total_seconds() / 3600
-    e_full = cap * (100.0 - b.soc_min) / 100
+    e_full = cap * (target_soc - b.soc_min) / 100
     e_user = cap * (b.soc_max - b.soc_min) / 100  # SOC max de l'utilisateur, rendu après la charge
     power = min(power_w, b.max_charge_w)
     e = cap * (b.soc - b.soc_min) / 100
@@ -857,7 +914,8 @@ def apply_full_charge(
             e += charge * eta
         if net < 0 and sp.mode != MODE_OFF:
             stored = min(-net, b.max_charge_w / 1000 * step_h) * eta
-            room = max(0.0, (e_full if running else e_user) - e)
+            # v1.6.0 : le soleil peut dépasser un niveau demandé plus bas que le SOC max
+            room = max(0.0, (max(e_full, e_user) if running else e_user) - e)
             overflow = max(0.0, stored - room) / eta
             e += min(stored, room)
         elif net > 0 and sp.mode == MODE_SMART:
@@ -877,69 +935,6 @@ def apply_full_charge(
 
 # ---------------------------------------------------------------- SOC min / max (E2)
 OVERFLOW_MIN_KWH = 0.2  # surplus solaire prévu au-delà duquel on passe le SOC max à 100 %
-
-
-def compute_plan_with_reserve(
-    steps: list[Step],
-    battery: Battery,
-    settings: Settings,
-    override: Override | None = None,
-    reserve_soc: float | None = None,
-) -> Plan:
-    """Plan complet avec la réserve de SOC (E2, R1 en v1.3.5).
-
-    Si le plan est non rentable et que la réserve dépasse le SOC minimum de
-    l'utilisateur, la réserve est prévue pour les heures creuses de cette nuit
-    seulement (`reserve_from` → `reserve_until`). En heures pleines, avant comme
-    après, les batteries descendent jusqu'au SOC minimum de l'utilisateur : la
-    simulation reste donc celle du SOC minimum de l'utilisateur.
-    """
-    plan = compute_plan(steps, battery, settings, override)
-    if (
-        reserve_soc is not None
-        and plan.night_on_battery == "off"  # P1 : le plancher calculé remplace la réserve fixe
-        and plan.state == PLAN_NOT_PROFITABLE
-        and reserve_soc > battery.soc_min
-    ):
-        span = reserve_span(steps, plan, settings)
-        if span is not None:
-            plan.reserve_soc = min(reserve_soc, battery.soc_max)
-            plan.reserve_from, plan.reserve_until = span
-    return plan
-
-
-def reserve_span(steps: list[Step], plan: Plan, settings: Settings) -> tuple[datetime, datetime] | None:
-    """Créneau de la réserve : les heures creuses de la nuit, d'un seul tenant.
-
-    Garde-fou : jamais sur un pas plus cher que le prix des heures creuses + le
-    seuil de rentabilité (heure pleine tardive, jour spécial). La réserve couvre la
-    première suite de pas bon marché de la fenêtre : une pose et une levée par nuit.
-    """
-    if plan.window_start is None or plan.window_end is None or not steps:
-        return None
-    window = [st for st in steps if plan.window_start <= st.start < plan.window_end]
-    prices = [st.price for st in window if st.price is not None]
-    if not window or not prices:
-        return None
-    price_max = sum(prices) / len(prices) + settings.gain_threshold
-    step = _step_len(steps)
-    start = end = None
-    for st in window:
-        cheap = st.price is None or st.price <= price_max + 1e-9
-        if cheap and start is None:
-            start = st.start
-        if start is not None:
-            if not cheap:
-                break
-            end = st.start + step
-    return (start, end) if start is not None else None
-
-
-def reserve_at(plan: Plan | None, when: datetime) -> float | None:
-    """Réserve à appliquer à cet instant (None : SOC minimum de l'utilisateur)."""
-    if plan is None or plan.reserve_soc is None or plan.reserve_from is None or plan.reserve_until is None:
-        return None
-    return plan.reserve_soc if plan.reserve_from <= when < plan.reserve_until else None
 
 
 def daylight_overflow(plan: Plan, solar_min: float = SOLAR_MIN_KWH) -> float:

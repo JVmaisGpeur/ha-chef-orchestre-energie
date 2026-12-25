@@ -1,1240 +1,1379 @@
-/*
- * Carte « Énergie » de SEE (E3) — livrée avec l'intégration chef_orchestre_energie.
- * Vue d'ensemble : tarif en cours, batteries, plan pour demain, puissance au tableau.
- * Elle ne modifie ni le tarif ni les réglages batterie : elle ouvre les cartes
- * Tarifs électricité et Zendure dans une pop-up.
+/**
+ * SEE – carte « Énergie SEE » (v1.6.0).
+ * Vue d'ensemble : prix, commandes, flux, énergie de la journée, stockage et routeur.
  *
  *   type: custom:chef-orchestre-energie-card
- *   show_tariff: true      # blocs masqués par défaut, comme dans la carte Tarifs
- *   show_batteries: true
- *   show_router: true      # routeurs solaires F1ATB (v1.3.0)
- *   show_plan: true
- *   show_power: true
- *   gauge_warn: 80         # % de la puissance souscrite : jauge orange
- *   gauge_crit: 95         # jauge rouge
+ *   devices:                    # facultatif : 4 appareils au plus à côté de la maison
+ *     - sensor.exemple_puissance   (sinon, choisis dans la carte et gardés par SEE)
+ *
+ * Les anciennes options (show_tariff, gauge_warn…) sont acceptées et sans effet.
  */
-const ENERGY_CARD_VERSION = "1.4.14";
-const CHEF = "chef_orchestre_energie";
-const TARIFF = "tarifs_electricite";
-const ZENDURE = "zendure_local";
-const ROUTER = "f1atb_routeur";
-// Icône de chaque bloc → clé de son explication (info.sec_*)
-const SECTION_INFO = {
-  "mdi:cash-clock": "sec_tariff",
-  "mdi:home-battery": "sec_bat",
-  "mdi:water-boiler": "sec_router",
-  "mdi:calendar-clock": "sec_plan",
-  "mdi:flash": "sec_power",
-};
-const BLOCKS = ["show_tariff", "show_batteries", "show_router", "show_plan", "show_power"];
+const ENERGY_CARD_VERSION = "1.6.0";
+const SEE = "chef_orchestre_energie";
+const ZEN = "zendure_local";
+const ROU = "f1atb_routeur";
+const BAD = new Set(["unavailable", "unknown", "", "null", "undefined", "None"]);
+const COL = { solar: "#EF9F27", battery: "#1D9E75", grid: "#378ADD" };
+const TEMPO = { bleu: "#378ADD", blanc: "#ffffff", rouge: "#d42024" };
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const num = (v) => (v === null || v === undefined || BAD.has(String(v)) || isNaN(Number(v)) ? null : Number(v));
+let LOC = "fr"; // langue de Home Assistant, posée à chaque mise à jour
+const nf = (v, d = 0) => new Intl.NumberFormat(LOC, { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+const W = (v) => (v === null || v === undefined ? "—" : `${nf(Math.round(v))} W`);
+const Wh = (k) => (k === null ? "—" : k < 1 ? `${nf(k * 1000)} Wh` : `${nf(k, 1)} kWh`);
 
 const ENERGY_I18N = {
   fr: {
-    title: "Énergie",
-    subtitle: "SEE",
-    pilotOn: "Pilotage actif",
-    pilotOff: "Pilotage coupé",
-    noChef: "SEE introuvable : installez et configurez l'intégration SEE.",
-    unavailable: "Indisponible",
-    tariff: {
-      title: "Tarif en cours",
-      next: "Prochain changement",
-      at: "à",
-      other: "Autre période",
-      open: "Ouvrir la carte Tarifs électricité",
-      missing: "Tarifs électricité absente ou trop ancienne (1.1.0 minimum) : la rentabilité n'est pas calculée.",
-      repairs: "Voir dans Réparations",
-      tempo: { bleu: "Jour bleu", blanc: "Jour blanc", rouge: "Jour rouge" },
+    title: "Énergie SEE",
+    noSee: "SEE n'est pas trouvé dans Home Assistant.",
+    auto: "Gestion automatique",
+    autoOn: "Gestion automatique active",
+    autoOff: "Gestion automatique coupée",
+    batCtl: "Gestion des batteries",
+    rouCtl: "Gestion du routeur",
+    rouCtlOf: (n) => `Gestion de ${n}`,
+    turnOff: (l) => `Couper la ${l.charAt(0).toLowerCase()}${l.slice(1)} ?`,
+    turnOn: (l) => `Rallumer la ${l.charAt(0).toLowerCase()}${l.slice(1)} ?`,
+    confirm: "Confirmer",
+    cancel: "Annuler",
+    back: "← Carte SEE",
+    notLoaded: "Cette carte n'est pas chargée. Vérifiez que son intégration est installée, puis rechargez la page.",
+    price: "Prix actuel du kWh",
+    none: "Indisponible",
+    period: { peak: "", cheap: "", base: "", dyn: "" },
+    colors: { bleu: "bleu", blanc: "blanc", rouge: "rouge" },
+    tempo: { today: "Aujourd'hui", tomorrow: "Demain", until6: "Jusqu'à 6 h", after6: "Ensuite", expected: "prévu", unknown: "pas encore connu" },
+    plan: "Détail du plan",
+    advice: "Conseil du jour",
+    batCard: "Carte batterie",
+    rouCard: "Carte routeur",
+    instant: "Puissance instantanée",
+    addDev: "+ Appareils",
+    devs: "Appareils",
+    solar: "Solaire",
+    battery: "Batterie",
+    grid: "Réseau",
+    toGrid: "Vers le réseau",
+    house: "Maison",
+    charging: "en charge",
+    discharging: "en décharge",
+    idle: "au repos",
+    day: "Énergie de la journée",
+    dayAria: "Énergie utilisée par la maison par demi-heure, selon sa provenance",
+    loading: "Chargement…",
+    noEnergy: "Pas de mesure : choisissez les compteurs dans le tableau de bord Énergie de Home Assistant.",
+    dayErr: (m) => `Énergie de la journée indisponible. ${m}`,
+    dayNone: "Pas encore de mesure aujourd'hui.",
+    daySum: (s, b, g) => `Depuis minuit : solaire ${s}, batterie ${b}, réseau ${g} kWh. Touchez une barre pour le détail.`,
+    slot: (a, b, n, s, x, g) => `${a} à ${b} : ${n} kWh, dont solaire ${s}, batterie ${x}, réseau ${g}`,
+    storage: "Stockage",
+    reserve: "Réserve",
+    yes: "Oui",
+    no: "Non",
+    min: "min",
+    max: "max",
+    minimum: "minimum",
+    maximum: "maximum",
+    level: "Niveau de charge voulu",
+    cPower: "Puissance de charge",
+    dPower: "Puissance de décharge",
+    order: (n, lo, hi, u) => `${n} : le minimum doit être plus petit que le maximum, entre ${lo} et ${hi} ${u}.`,
+    batUnknown: "Batteries : puissance indisponible.",
+    batCharge: (w) => `Batteries en charge à ${w}.`,
+    batDischarge: (w) => `Batteries en décharge à ${w}.`,
+    batIdle: "Batteries au repos.",
+    resOn: (p) => `Réserve de ${p} %, gardée d'un jour à l'autre et complétée par le réseau seulement en heures creuses.`,
+    resOnBase: (p) => `Réserve de ${p} %, gardée d'un jour à l'autre et rechargée par le soleil seulement : ce contrat n'a pas d'heures creuses.`,
+    resOff: (p) => `Sans réserve : le minimum est celui des batteries, ${p} %.`,
+    capOn: (p, h) => `Charge arrêtée à ${p} %, retour à 100 % à ${h}.`,
+    capReached: (p, h) => `Niveau maximum de ${p} % atteint : le surplus va au routeur ou au réseau. Retour à 100 % à ${h}.`,
+    capOff: "Pas de limite de charge.",
+    guardOn: (w, c) => `Contrat protégé : au-dessus de ${w} au compteur, les batteries aident${c ? ", même en heures creuses" : ""}.`,
+    guardUser: "La puissance maximale au compteur que vous avez réglée dans Zendure est gardée.",
+    guardNone: "Les batteries ne peuvent pas protéger la limite du contrat : puissance souscrite inconnue, ou mise à jour de Zendure local nécessaire.",
+    needZen: "Les puissances minimales demandent Zendure local 1.9.0 ou plus récent.",
+    needCeil: "Les niveaux et les puissances demandent une version plus récente de Zendure local.",
+    router: "Routeur",
+    temp: "Température",
+    tankAria: (x) => `Eau chaude : ${x}`,
+    tempUnknown: "température inconnue",
+    routed: "Puissance routée",
+    routedDay: "Énergie routée aujourd'hui",
+    now: "En ce moment",
+    states: {
+      locked: "Batteries d'abord",
+      routing: "Routage solaire",
+      shed: "Coupé : les batteries le chauffaient",
+      on_blocked: "Plage de chauffe bloquée",
+      boost: "Chauffe en heures creuses",
+      hot: "Ballon chaud",
+      shifted: "Plage de chauffe déplacée",
+      shift_heat: "Chauffe déplacée en cours",
+      hygiene: "Chauffe gardée pour l'hygiène",
+      spare: "Soleil en trop pour les batteries",
+      forced_heat: "Chauffe demandée",
+      forced_pause: "Chauffe en pause : limite du contrat",
+      offline: "Hors ligne",
+      display_only: "Affichage seulement",
+      autonomous: "Fonctionne seul",
     },
-    bat: {
-      title: "Batteries",
-      group: "Ensemble",
-      charging: "Charge",
-      discharging: "Décharge",
-      resting: "Au repos",
-      mode: "Mode",
-      piloted: "Piloté par SEE",
-      stock: (p, c) => `Stock : ${p} % solaire · énergie en stock à ${c} €/kWh`,
-      estimated: "estimé",
-      chargeCost: "Coût de recharge du mois",
-      manual: "Réglé dans la carte Zendure",
-      min: "min",
-      max: "max",
-      open: "Ouvrir la carte Zendure",
-      missing: "Batteries Zendure introuvables ou intégration trop ancienne : pilotage impossible.",
+    nextOn: {
+      heat: (a, b, c) => `Chauffe prévue de ${a} à ${b}${c ? ` si l'eau est sous ${c} °C` : ""}.`,
+      sun: (a, b) => `Pas de chauffe de ${a} à ${b} : le soleil devrait suffire.`,
+      hot: (a, b) => `Pas de chauffe de ${a} à ${b} : l'eau est déjà chaude.`,
+      shifted: (a, b, c) => `Chauffe déplacée par SEE de ${a} à ${b}${c ? `, jusqu'à ${c} °C` : ""}.`,
     },
-    plan: {
-      title: "Plan pour demain",
-      verdict: {
-        charge: "Rentable",
-        not_profitable: "Non rentable",
-        suspended: "En pause",
-        idle: "Pas de charge utile",
-        nothing_to_cover: "Rien à couvrir",
-        missing_data: "Données manquantes",
-        no_solar: "Prévision solaire indisponible",
+    al: {
+      power: (k) => `La maison approche de la limite de ${k} kVA du contrat.`,
+      batteries: "Les batteries ne répondent pas.",
+      unit: (n) => `${n} ne répond pas.`,
+      low: (n, a, b) => `${n} est à ${a} %, sous son minimum de ${b} %.`,
+      lowPlan: " Le soleil la recharge en premier, puis le réseau dès les heures creuses.",
+      lowSun: " Le soleil la recharge en premier.",
+      tariff: "Le prix de l'électricité n'est pas disponible.",
+      router: (n) => `Le routeur ${n} ne répond pas.`,
+    },
+    f: {
+      bat: {
+        title: "Charger la batterie", noun: "Charge", what: "Niveau de charge voulu", power: "Puissance de charge", current: "Niveau actuel",
+        already: (v) => `La batterie est déjà à ${v} % : choisissez plus haut.`,
+        off: "Rallumez la gestion automatique et celle des batteries pour l'utiliser.", mute: "Les batteries ne répondent pas.",
       },
-      solar: "Solaire prévu",
-      consumption: "Conso estimée",
-      toCharge: "À charger en HC",
-      gap: "Gain par kWh",
-      fullRow: "Charge complète",
-      full: { sun: "Aujourd'hui avec le soleil", tonight: "Cette nuit, à 100 %", now: "En cours", scheduled: "Programmée" },
-      fullWhy: "Précaution : une charge à 100 % évite en général la calibration automatique des batteries.",
-      fullFrom: (d) => `Départ ${d}`,
-      fullEnd: (d) => `fin vers ${d}`,
-      fullLate: "À cette puissance, elle ne finira pas avant la fin des heures creuses.",
-      fullChange: "Reporter ou modifier",
-      threshold: "seuil",
-      slot: "Créneau de charge",
-      minSoc: "SOC min appliqué",
-      reserveSpan: (soc, a, b) => `réserve ${soc} % de ${a} à ${b}`,
-      fullCharge: "SOC max à 100 % (soleil)",
-      detail: "Voir le détail du plan",
-    },
-    power: {
-      title: "Puissance au tableau",
-      of: "sur",
-      margin: "Marge avant disjonction",
-      noKva: "Puissance souscrite inconnue : alerte de disjonction indisponible.",
-      noSensor: "Aucun capteur de puissance au tableau : ajoutez-le dans les réglages (Puissance).",
-      running: "En marche",
-      stopped: "Arrêté",
-      unknown: "État inconnu",
-      noLoads: "Aucun gros consommateur déclaré.",
-      grid: "Réseau",
-      nominal: "max",
-    },
-    info: {
-      sec_tariff: "Le prix de l'électricité en ce moment, lu dans l'intégration Tarifs électricité : période (heures pleines ou creuses), couleur Tempo du jour et de demain, et prochain changement de prix. SEE s'en sert pour savoir quand la recharge des batteries sur le réseau coûte le moins cher. Le bouton ouvre la carte Tarifs électricité.",
-      sec_bat: "L'état de vos batteries Zendure : niveau de charge, puissance de charge ou de décharge, mode en cours et SOC min / max appliqués, batterie par batterie. Avec l'interrupteur, SEE pilote leur mode, la recharge de nuit et la réserve (qui ne joue que pendant les heures creuses d'une nuit non rentable) ; coupé, Zendure reprend la main avec vos propres réglages. La ligne « Charge complète » indique depuis quand chaque batterie n'a pas été chargée à 100 %. Le bouton ouvre la carte Zendure.",
-      sec_router: "Le routeur solaire F1ATB envoie le surplus des panneaux dans le ballon d'eau chaude (ou un autre appareil). SEE arbitre entre le ballon et les batteries : en « Batteries d'abord », il bloque le routeur tant que les batteries peuvent prendre le surplus ; il l'arrête aussi si les batteries se mettent à chauffer le ballon. La ligne montre la température, la puissance routée et ce que fait SEE. Quand une plage ON (chauffe en heures creuses) arrive dans les 24 h, une note dit si SEE la laissera chauffer ou la bloquera (soleil du lendemain suffisant, ballon déjà chaud). Avec l'option « SEE peut déplacer la chauffe » (Configurer → Routeurs solaires), il déplace la chauffe dans les mêmes heures creuses si la plage tombe pendant la charge des batteries ou dépasserait la puissance souscrite. L'interrupteur laisse le routeur en autonome ; le bouton ouvre sa carte.",
-      sec_plan: "Ce que SEE a décidé pour la prochaine nuit : recharger ou non les batteries sur le réseau en heures creuses, combien et à quelle heure, d'après les prix, la prévision solaire et votre consommation habituelle. Il ne charge que si c'est rentable et s'il manque de l'énergie pour couvrir les heures pleines de demain. Le bouton ouvre le détail heure par heure.",
-      sec_power: "La puissance que la maison appelle en ce moment au tableau électrique, comparée à votre puissance souscrite, avec la marge restante avant que le disjoncteur ne saute. Les gros consommateurs déclarés sont listés avec leur état ; « Réseau » marque ceux que les batteries n'alimentent pas. Pendant la recharge de nuit, SEE limite la puissance de charge pour ne jamais faire disjoncter.",
-      gain: "Économie nette sur chaque kWh acheté en heures creuses, stocké dans la batterie puis rendu à l'heure pleine la plus chère de demain, comparée à l'achat de ce kWh en heures pleines. Le prix payé la nuit et les pertes de la batterie sont déjà déduits. La batterie ne charge la nuit que si ce gain atteint le seuil de rentabilité, et seulement s'il manque de l'énergie pour couvrir les heures pleines.",
-      minsoc: "SOC minimum en vigueur sur les batteries. En heures pleines, c'est toujours votre propre réglage : les batteries peuvent descendre jusque-là. Quand la recharge de la nuit n'est pas rentable, SEE pose la réserve (50 % par défaut) pendant ses heures creuses seulement, pour ne pas dépenser l'énergie des batteries quand le réseau est bon marché ; il la lève à la fin des heures creuses. Une batterie déjà sous la réserve garde son niveau, sans charger sur le réseau. Votre réglage revient aussi dès que le pilotage est coupé.",
-      margin: "Puissance que la maison peut encore appeler avant d'atteindre la puissance souscrite de votre contrat. La jauge passe à l'orange puis au rouge quand on s'en approche (80 % et 95 % par défaut). La charge des batteries ralentit d'elle-même pour garder au moins 10 % de marge.",
-      stock: "Ce qu'a coûté l'énergie qui est dans la batterie : le réseau au prix payé, le solaire au prix de revente. C'est une information : la décision de décharger regarde les prix à venir, pas ce qui est déjà payé.",
-      chargecost: "L'énergie prise au réseau pour charger les batteries ce mois-ci, chaque minute à son prix.",
-      full: "D'après le support Zendure, les batteries peuvent lancer une calibration automatique après environ 30 jours sans charge à 100 %. Une charge complète une à deux fois par mois suffit en général à l'éviter : SEE la programme un jour de soleil ou une nuit d'heures creuses bon marché. Aucune décharge complète n'est provoquée, elle userait la batterie. Touchez « Charge complète » pour la lancer tout de suite, la reporter à la date de votre choix ou changer sa puissance. Une calibration lancée par la batterie elle-même ne peut être ni lancée ni reportée par SEE.",
-    },
-    full: {
-      days: (n, d) => `Charge complète le ${d} (${n < 1 ? "moins de 24 h" : `il y a ${n} j`})`,
-      notSeen: (n) => (n < 1 ? "Charge complète : pas encore vue" : `Pas de charge complète vue depuis ${n} j`),
-      unknown: "Charge complète : pas encore vue",
-      calibrating: "Calibration en cours",
-      title: "Charge complète",
-      options: [
-        ["auto", "Automatique", "SEE choisit un jour de soleil ou une nuit bon marché."],
-        ["next_sun", "Au prochain jour de soleil", "100 % avec les panneaux, sans réseau."],
-        ["tonight", "Cette nuit", "Charge à 100 % pendant les heures creuses."],
-        ["now", "Maintenant", "Charge immédiate, même en heures pleines."],
-        ["scheduled", "À la date choisie", "Pour la reporter ou choisir le jour, l'heure et la puissance. D'ici là, aucune charge complète automatique."],
-        ["skip", "Ignorer pour ce cycle", "Plus de charge programmée ni d'alerte jusqu'à la prochaine charge complète."],
-      ],
-      formTitle: { now: "Charger à 100 % maintenant", tonight: "Charger à 100 % cette nuit", scheduled: "Charger à 100 % à la date choisie" },
+      eau: {
+        title: "Chauffer l'eau", noun: "Chauffe", what: "Température voulue", power: "Puissance de chauffe", current: "Température actuelle",
+        already: (v) => `L'eau est déjà à ${v} °C : choisissez plus haut.`,
+        off: "Rallumez la gestion automatique et celle du routeur pour l'utiliser.", mute: "La température de l'eau n'est pas connue.",
+      },
+      offline: "Le routeur ne répond pas.",
+      which: "Chauffe-eau",
+      surplus: "Surplus solaire en ce moment",
       start: "Départ",
-      power: "Puissance",
-      powerMax: "pleine puissance",
-      estimate: (kwh, cost) => `Environ ${kwh} à acheter${cost ? `, soit ${cost}` : ""}.`,
-      ends: (d) => `Fin vers ${d}.`,
-      lasts: (h) => `Durée : environ ${h}.`,
-      noPrice: "Prix pas encore connus à cette date : le coût sera estimé à l'approche.",
-      peak: (kwh) => `Dont ${kwh} en heures pleines, au prix fort.`,
-      tooSlow: "À cette puissance, elle ne finira pas avant la fin des heures creuses : la charge s'arrêtera avant 100 %.",
-      afterCal: (d) => `Cette date dépasse le ${d}, à partir duquel les batteries peuvent lancer seules leur calibration.`,
-      past: "Choisissez une date et une heure à venir.",
-      powerNote: "La puissance choisie sert aussi aux prochaines charges complètes automatiques, sauf si elle ne permet pas de finir en heures creuses.",
-      estimated: "Estimation d'après les prix, la consommation prévue et la limite de soutirage.",
-      confirm: "Confirmer",
-      cancel: "Annuler",
+      startTime: "Heure de départ",
+      now: "Maintenant",
+      cheap: "Heures creuses",
+      inH: (n) => `+${n} h`,
+      go: "Départ tout de suite",
+      goAt: (h) => `Départ à ${h}`,
+      batSum: (s, e, k, c) => `${s}, fin vers ${e}. Environ ${k} kWh${c ? `, au plus ${c} € si tout vient du réseau` : ""}.`,
+      batSum0: (s, v) => `${s}, arrêt à ${v} %.`,
+      eauSum: (s, v, c) => `${s}, arrêt dès que l'eau atteint ${v} °C.${c ? ` Au plus ${c} € par heure si tout vient du réseau.` : ""}`,
+      dear: "Au moins une partie se fait en dehors des heures creuses, au prix fort.",
+      limit: "La limite du contrat peut être atteinte : la puissance sera baissée si besoin.",
+      about: "La puissance de chauffe est approximative.",
+      fixed: (w) => `Puissance de chauffe : celle du chauffe-eau${w ? ` (${w})` : ""}.`,
+      at: (n, h) => `${n} à ${h}`,
+      running: (v) => `En cours : ${v}`,
+      paused: (v) => `En pause : ${v}`,
+      planned: (n, h, v) => `${n} prévue à ${h}, jusqu'à ${v}`,
+      active: (n, v) => `${n} en cours, jusqu'à ${v}`,
+      held: (n, v) => `${n} en pause : la maison est près de la limite du contrat. Elle reprendra seule, jusqu'à ${v}`,
+      withW: (w) => `, à ${w}.`,
+      end: (e, c) => `Fin prévue vers ${e}${c ? `, environ ${c} €` : ""}.`,
+      stop: "Arrêter et revenir en automatique",
+      last: (w, r) => `La dernière fois, ${w} : ${r}.`,
+      reasons: { done: "terminé normalement", cancelled: "annulé", missed: "le départ a été manqué", mute: "arrêté, mesure absente", thermostat: "arrêté par le thermostat du ballon", too_long: "arrêté, trop long" },
+      full: "Dernière charge complète",
+      fullOn: (d, n) => `le ${d} (${n} j)`,
+      fullNo: (n) => `pas vue depuis ${n} j`,
+      fullUnknown: "inconnue",
+      calibrating: "calibration en cours",
+      care: "Charge complète d'entretien",
     },
-    router: {
-      title: "Routeur solaire",
-      open: "Ouvrir la carte du routeur",
-      displayNote: "Réglé dans la carte du routeur",
-      states: {
-        locked: "Verrouillé : batteries d'abord",
-        routing: "Routage solaire",
-        shed: "Délesté : les batteries le chauffaient",
-        on_blocked: "Plage ON bloquée",
-        boost: "Chauffe en heures creuses",
-        hot: "Ballon chaud",
-        shifted: "Plage ON déplacée",
-        shift_heat: "Chauffe déplacée en cours",
-        hygiene: "Chauffe gardée pour l'hygiène",
-        spare: "Soleil au-delà du plan des batteries",
-        offline: "Hors ligne",
-        display_only: "Affichage seulement",
-        autonomous: "En autonome",
-      },
-      usage: { water_heater: "Chauffe-eau", pool: "Piscine", heating: "Chauffage", other: "Autre" },
-      nextOn: {
-        heat: (a, b, t) =>
-          `Chauffe prévue en heures creuses de ${a} à ${b}${t ? ` si le ballon est sous ${t} °C` : ""}. SEE a prévu de laisser chauffer ; il adaptera la plage si le soleil du lendemain suffit ou si le ballon est chaud.`,
-        sun: (a, b) => `Plage ON de ${a} à ${b} : SEE la bloquera, le soleil du lendemain devrait suffire à chauffer le ballon.`,
-        hot: (a, b) => `Plage ON de ${a} à ${b} : pas de chauffe prévue, le ballon est déjà chaud.`,
-        shifted: (a, b, c, d, t, why) =>
-          `Chauffe déplacée par SEE de ${a} à ${b} (au lieu de ${c}–${d}) ${why}${t ? `, jusqu'à ${t} °C` : ""}. Il peut encore l'adapter jusqu'à son début.`,
-        why: { power: "pour ne pas dépasser la puissance souscrite", battery: "pour laisser les batteries charger" },
-      },
+    dev: {
+      title: "Gros consommateurs",
+      pick: (n) => `Choisissez jusqu'à ${n} appareils à afficher à côté de la maison.`,
+      fixed: "Ces appareils sont choisis dans la configuration de la carte.",
+      other: "Un autre appareil",
+      choose: "Choisir une mesure de puissance",
+      full: (n) => `Déjà ${n} appareils choisis`,
     },
-    settings: "Réglages de SEE",
-    close: "Fermer",
-    notLoaded: "Cette carte n'est pas chargée : vérifiez que l'intégration correspondante est installée.",
-    editor: {
-      show_tariff: "Bloc Tarif en cours",
-      show_batteries: "Bloc Batteries",
-      show_router: "Bloc Routeur solaire",
-      show_plan: "Bloc Plan pour demain",
-      show_power: "Bloc Puissance au tableau",
-      gauge_warn: "Jauge orange à partir de (%)",
-      gauge_crit: "Jauge rouge à partir de (%)",
-    },
+    adv: { today: "Aujourd'hui", none: "Pas de conseil aujourd'hui.", sent: (d) => `Envoyé : ${d}`, unsent: "Pas envoyé en notification", received: "Conseils reçus", empty: "Aucun pour le moment.", report: "Bilan du mois dernier", noReport: "Pas encore de bilan." },
+    editor: { devices: "Appareils à côté de la maison (4 au plus ; vide : choisis dans la carte)" },
   },
   en: {
-    title: "Energy",
-    subtitle: "SEE",
-    pilotOn: "Control on",
-    pilotOff: "Control off",
-    noChef: "SEE not found: install and set up the SEE integration.",
-    unavailable: "Unavailable",
-    tariff: {
-      title: "Current tariff",
-      next: "Next change",
-      at: "at",
-      other: "Other period",
-      open: "Open the Electricity Tariffs card",
-      missing: "Electricity Tariffs missing or too old (1.1.0 minimum): profitability is not computed.",
-      repairs: "See in Repairs",
-      tempo: { bleu: "Blue day", blanc: "White day", rouge: "Red day" },
+    title: "SEE Energy",
+    noSee: "SEE was not found in Home Assistant.",
+    auto: "Automatic control",
+    autoOn: "Automatic control on",
+    autoOff: "Automatic control off",
+    batCtl: "Battery control",
+    rouCtl: "Router control",
+    rouCtlOf: (n) => `Control of ${n}`,
+    turnOff: (l) => `Turn off: ${l}?`,
+    turnOn: (l) => `Turn back on: ${l}?`,
+    confirm: "Confirm",
+    cancel: "Cancel",
+    back: "← SEE card",
+    notLoaded: "This card is not loaded. Check that its integration is installed, then reload the page.",
+    price: "Current price per kWh",
+    none: "Unavailable",
+    period: { peak: "peak", cheap: "off-peak", base: "single rate", dyn: "dynamic price" },
+    colors: { bleu: "blue", blanc: "white", rouge: "red" },
+    tempo: { today: "Today", tomorrow: "Tomorrow", until6: "Until 6:00", after6: "Then", expected: "expected", unknown: "not known yet" },
+    plan: "Plan details",
+    advice: "Advice of the day",
+    batCard: "Battery card",
+    rouCard: "Router card",
+    instant: "Power now",
+    addDev: "+ Devices",
+    devs: "Devices",
+    solar: "Solar",
+    battery: "Battery",
+    grid: "Grid",
+    toGrid: "To the grid",
+    house: "Home",
+    charging: "charging",
+    discharging: "discharging",
+    idle: "idle",
+    day: "Energy today",
+    dayAria: "Energy used by the home per half hour, by source",
+    loading: "Loading…",
+    noEnergy: "No measurement: choose the meters in Home Assistant's Energy dashboard.",
+    dayErr: (m) => `Today's energy is unavailable. ${m}`,
+    dayNone: "No measurement yet today.",
+    daySum: (s, b, g) => `Since midnight: solar ${s}, battery ${b}, grid ${g} kWh. Tap a bar for details.`,
+    slot: (a, b, n, s, x, g) => `${a} to ${b}: ${n} kWh, of which solar ${s}, battery ${x}, grid ${g}`,
+    storage: "Storage",
+    reserve: "Reserve",
+    yes: "Yes",
+    no: "No",
+    min: "min",
+    max: "max",
+    minimum: "minimum",
+    maximum: "maximum",
+    level: "Wanted charge level",
+    cPower: "Charge power",
+    dPower: "Discharge power",
+    order: (n, lo, hi, u) => `${n}: the minimum must be lower than the maximum, between ${lo} and ${hi} ${u}.`,
+    batUnknown: "Batteries: power unavailable.",
+    batCharge: (w) => `Batteries charging at ${w}.`,
+    batDischarge: (w) => `Batteries discharging at ${w}.`,
+    batIdle: "Batteries idle.",
+    resOn: (p) => `Reserve of ${p} %, kept from day to day and topped up by the grid only off-peak.`,
+    resOnBase: (p) => `Reserve of ${p} %, kept from day to day and recharged by the sun only: this contract has no off-peak hours.`,
+    resOff: (p) => `No reserve: the minimum is the batteries' own, ${p} %.`,
+    capOn: (p, h) => `Charging stops at ${p} %, back to 100 % at ${h}.`,
+    capReached: (p, h) => `Maximum level of ${p} % reached: the surplus goes to the router or the grid. Back to 100 % at ${h}.`,
+    capOff: "No charge limit.",
+    guardOn: (w, c) => `Contract protected: above ${w} at the meter, the batteries help${c ? ", even off-peak" : ""}.`,
+    guardUser: "The maximum meter power you set in Zendure is kept.",
+    guardNone: "The batteries cannot protect the contract limit: subscribed power unknown, or Zendure local needs an update.",
+    needZen: "Minimum powers need Zendure local 1.9.0 or later.",
+    needCeil: "Levels and powers need a more recent version of Zendure local.",
+    router: "Router",
+    temp: "Temperature",
+    tankAria: (x) => `Hot water: ${x}`,
+    tempUnknown: "temperature unknown",
+    routed: "Routed power",
+    routedDay: "Energy routed today",
+    now: "Right now",
+    states: {
+      locked: "Batteries first",
+      routing: "Solar routing",
+      shed: "Cut: the batteries were heating it",
+      on_blocked: "Heating slot blocked",
+      boost: "Off-peak heating",
+      hot: "Tank hot",
+      shifted: "Heating slot moved",
+      shift_heat: "Moved heating running",
+      hygiene: "Heating kept for hygiene",
+      spare: "More sun than the batteries need",
+      forced_heat: "Requested heating",
+      forced_pause: "Heating paused: contract limit",
+      offline: "Offline",
+      display_only: "Display only",
+      autonomous: "Runs on its own",
     },
-    bat: {
-      title: "Batteries",
-      group: "Total",
-      charging: "Charging",
-      discharging: "Discharging",
-      resting: "Idle",
-      mode: "Mode",
-      piloted: "Driven by SEE",
-      stock: (p, c) => `Stock: ${p} % solar · stored energy at ${c} €/kWh`,
-      estimated: "estimated",
-      chargeCost: "Charge cost this month",
-      manual: "Set in the Zendure card",
-      min: "min",
-      max: "max",
-      open: "Open the Zendure card",
-      missing: "Zendure batteries not found or integration too old: control is not possible.",
+    nextOn: {
+      heat: (a, b, c) => `Heating expected from ${a} to ${b}${c ? ` if the water is below ${c} °C` : ""}.`,
+      sun: (a, b) => `No heating from ${a} to ${b}: the sun should be enough.`,
+      hot: (a, b) => `No heating from ${a} to ${b}: the water is already hot.`,
+      shifted: (a, b, c) => `Heating moved by SEE to ${a} – ${b}${c ? `, up to ${c} °C` : ""}.`,
     },
-    plan: {
-      title: "Plan for tomorrow",
-      verdict: {
-        charge: "Profitable",
-        not_profitable: "Not profitable",
-        suspended: "Paused",
-        idle: "No useful charge",
-        nothing_to_cover: "Nothing to cover",
-        missing_data: "Data missing",
-        no_solar: "Solar forecast unavailable",
+    al: {
+      power: (k) => `The home is getting close to the ${k} kVA contract limit.`,
+      batteries: "The batteries are not responding.",
+      unit: (n) => `${n} is not responding.`,
+      low: (n, a, b) => `${n} is at ${a} %, below its minimum of ${b} %.`,
+      lowPlan: " The sun recharges it first, then the grid as soon as off-peak starts.",
+      lowSun: " The sun recharges it first.",
+      tariff: "The electricity price is not available.",
+      router: (n) => `The router ${n} is not responding.`,
+    },
+    f: {
+      bat: {
+        title: "Charge the battery", noun: "Charge", what: "Wanted charge level", power: "Charge power", current: "Current level",
+        already: (v) => `The battery is already at ${v} %: choose higher.`,
+        off: "Turn automatic control and battery control back on to use it.", mute: "The batteries are not responding.",
       },
-      solar: "Expected solar",
-      consumption: "Estimated use",
-      toCharge: "To charge off-peak",
-      gap: "Gain per kWh",
-      fullRow: "Full charge",
-      full: { sun: "Today with the sun", tonight: "Tonight, to 100 %", now: "In progress", scheduled: "Scheduled" },
-      fullWhy: "Precaution: a 100 % charge usually avoids the batteries' automatic calibration.",
-      fullFrom: (d) => `Starts ${d}`,
-      fullEnd: (d) => `ends around ${d}`,
-      fullLate: "At this power, it will not finish before the end of the off-peak hours.",
-      fullChange: "Postpone or change",
-      threshold: "threshold",
-      slot: "Charging slot",
-      minSoc: "Applied min SOC",
-      reserveSpan: (soc, a, b) => `reserve ${soc} % from ${a} to ${b}`,
-      fullCharge: "Max SOC at 100 % (sun)",
-      detail: "See the plan in detail",
-    },
-    power: {
-      title: "Panel power",
-      of: "of",
-      margin: "Margin before tripping",
-      noKva: "Subscribed power unknown: tripping alert unavailable.",
-      noSensor: "No panel power sensor: add it in the settings (Power).",
-      running: "Running",
-      stopped: "Stopped",
-      unknown: "Unknown state",
-      noLoads: "No large load declared.",
-      grid: "Grid",
-      nominal: "max",
-    },
-    info: {
-      sec_tariff: "The current electricity price, read from the Tarifs électricité integration: period (peak or off-peak), today's and tomorrow's Tempo colour, and the next price change. SEE uses it to know when charging the batteries from the grid costs least. The button opens the Tarifs électricité card.",
-      sec_bat: "The state of your Zendure batteries: charge level, charge or discharge power, current mode and applied min / max SOC, battery by battery. With the switch on, SEE drives their mode, night charging and reserve (which only applies during the off-peak hours of a non-profitable night); turned off, Zendure takes over again with your own settings. The \"Full charge\" line shows how long since each battery last reached 100 %. The button opens the Zendure card.",
-      sec_router: "The F1ATB solar router sends the panels' surplus into the water heater (or another appliance). SEE arbitrates between the tank and the batteries: in \"Batteries first\" it blocks the router while the batteries can take the surplus; it also stops it if the batteries start heating the tank. The line shows the temperature, the routed power and what SEE is doing. When an ON slot (off-peak heating) comes up within 24 h, a note says whether SEE will let it heat or block it (enough sun tomorrow, tank already hot). With the option \"SEE may move the off-peak heating\" (Configure → Solar routers), it moves the heating within the same off-peak hours when the slot falls during the battery charge or would exceed the subscribed power. The switch leaves the router autonomous; the button opens its card.",
-      sec_plan: "What SEE decided for the coming night: whether to charge the batteries from the grid during off-peak hours, how much and when, based on prices, the solar forecast and your usual consumption. It only charges when profitable and when energy is missing to cover tomorrow's peak hours. The button opens the hour-by-hour detail.",
-      sec_power: "The power the home is drawing right now at the electrical panel, compared with your subscribed power, with the remaining margin before the breaker trips. Declared large loads are listed with their state; \"Grid\" marks those the batteries do not power. During night charging, SEE limits the charging power so the breaker never trips.",
-      gain: "Net saving on each kWh bought off-peak, stored in the battery and given back at tomorrow's most expensive peak hour, compared with buying that kWh at peak price. The night price and battery losses are already deducted. The battery only charges at night if this gain reaches the profitability threshold, and only if energy is missing to cover the peak hours.",
-      minsoc: "Minimum SOC currently in force on the batteries. At peak hours it is always your own setting: the batteries can go down to it. When the night charge is not profitable, SEE sets the reserve (50 % by default) during its off-peak hours only, so battery energy is not spent while the grid is cheap; it lifts it when the off-peak hours end. A battery already below the reserve keeps its level, without charging from the grid. Your setting also comes back as soon as control is turned off.",
-      margin: "Power the home can still draw before reaching the subscribed power of your contract. The gauge turns orange then red as it gets close (80 % and 95 % by default). Battery charging slows down by itself to keep at least a 10 % margin.",
-      stock: "What the energy in the battery cost: grid energy at the price paid, solar at the resale price. It is information only: the decision to discharge looks at future prices, not at what is already paid.",
-      chargecost: "The energy taken from the grid to charge the batteries this month, each minute at its own price.",
-      full: "According to Zendure support, the batteries may start an automatic calibration after about 30 days without a 100 % charge. A full charge once or twice a month usually avoids it: SEE schedules it on a sunny day or a cheap off-peak night. No full discharge is forced, as it would wear the battery. Tap “Full charge” to start it now, postpone it to the date of your choice or change its power. A calibration started by the battery itself can be neither started nor postponed by SEE.",
-    },
-    full: {
-      days: (n, d) => `Full charge on ${d} (${n < 1 ? "less than 24 h ago" : `${n} d ago`})`,
-      notSeen: (n) => (n < 1 ? "Full charge: not seen yet" : `No full charge seen for ${n} d`),
-      unknown: "Full charge: not seen yet",
-      calibrating: "Calibrating",
-      title: "Full charge",
-      options: [
-        ["auto", "Automatic", "SEE picks a sunny day or a cheap night."],
-        ["next_sun", "Next sunny day", "100 % with the panels, no grid."],
-        ["tonight", "Tonight", "Charge to 100 % during off-peak hours."],
-        ["now", "Now", "Immediate charge, even at peak hours."],
-        ["scheduled", "On the chosen date", "To postpone it or choose the day, time and power. Until then, no automatic full charge."],
-        ["skip", "Skip this cycle", "No scheduled charge or alert until the next full charge."],
-      ],
-      formTitle: { now: "Charge to 100 % now", tonight: "Charge to 100 % tonight", scheduled: "Charge to 100 % on the chosen date" },
+      eau: {
+        title: "Heat the water", noun: "Heating", what: "Wanted temperature", power: "Heating power", current: "Current temperature",
+        already: (v) => `The water is already at ${v} °C: choose higher.`,
+        off: "Turn automatic control and router control back on to use it.", mute: "The water temperature is not known.",
+      },
+      offline: "The router is not responding.",
+      which: "Water heater",
+      surplus: "Solar surplus right now",
       start: "Start",
-      power: "Power",
-      powerMax: "full power",
-      estimate: (kwh, cost) => `About ${kwh} to buy${cost ? `, ${cost}` : ""}.`,
-      ends: (d) => `Ends around ${d}.`,
-      lasts: (h) => `Duration: about ${h}.`,
-      noPrice: "Prices not known yet for this date: the cost will be estimated closer to it.",
-      peak: (kwh) => `Including ${kwh} at peak hours, at the high price.`,
-      tooSlow: "At this power, it will not finish before the end of the off-peak hours: the charge will stop below 100 %.",
-      afterCal: (d) => `This date is after ${d}, from which the batteries may start their own calibration.`,
-      past: "Choose a future date and time.",
-      powerNote: "The chosen power is also used for the next automatic full charges, unless it cannot finish within the off-peak hours.",
-      estimated: "Estimate based on prices, expected consumption and the import limit.",
-      confirm: "Confirm",
-      cancel: "Cancel",
+      startTime: "Start time",
+      now: "Now",
+      cheap: "Off-peak",
+      inH: (n) => `+${n} h`,
+      go: "Starts right away",
+      goAt: (h) => `Starts at ${h}`,
+      batSum: (s, e, k, c) => `${s}, ends around ${e}. About ${k} kWh${c ? `, at most ${c} € if it all comes from the grid` : ""}.`,
+      batSum0: (s, v) => `${s}, stops at ${v} %.`,
+      eauSum: (s, v, c) => `${s}, stops as soon as the water reaches ${v} °C.${c ? ` At most ${c} € per hour if it all comes from the grid.` : ""}`,
+      dear: "At least part of it runs outside off-peak hours, at the high price.",
+      limit: "The contract limit may be reached: the power will be lowered if needed.",
+      about: "The heating power is approximate.",
+      fixed: (w) => `Heating power: that of the water heater${w ? ` (${w})` : ""}.`,
+      at: (n, h) => `${n} at ${h}`,
+      running: (v) => `Running: ${v}`,
+      paused: (v) => `Paused: ${v}`,
+      planned: (n, h, v) => `${n} planned at ${h}, up to ${v}`,
+      active: (n, v) => `${n} running, up to ${v}`,
+      held: (n, v) => `${n} paused: the home is close to the contract limit. It will resume on its own, up to ${v}`,
+      withW: (w) => `, at ${w}.`,
+      end: (e, c) => `Expected to end around ${e}${c ? `, about ${c} €` : ""}.`,
+      stop: "Stop and return to automatic",
+      last: (w, r) => `Last time, ${w}: ${r}.`,
+      reasons: { done: "finished normally", cancelled: "cancelled", missed: "the start was missed", mute: "stopped, no measurement", thermostat: "stopped by the tank's thermostat", too_long: "stopped, took too long" },
+      full: "Last full charge",
+      fullOn: (d, n) => `on ${d} (${n} d)`,
+      fullNo: (n) => `not seen for ${n} d`,
+      fullUnknown: "unknown",
+      calibrating: "calibrating",
+      care: "Maintenance full charge",
     },
-    router: {
-      title: "Solar router",
-      open: "Open the router card",
-      displayNote: "Set in the router card",
-      states: {
-        locked: "Locked: batteries first",
-        routing: "Solar routing",
-        shed: "Shed: batteries were heating it",
-        on_blocked: "ON slot blocked",
-        boost: "Heating off-peak",
-        hot: "Tank hot",
-        shifted: "ON slot moved",
-        shift_heat: "Moved heating running",
-        hygiene: "Heating kept for hygiene",
-        spare: "Sun beyond the batteries' plan",
-        offline: "Offline",
-        display_only: "Display only",
-        autonomous: "Autonomous",
-      },
-      usage: { water_heater: "Water heater", pool: "Pool", heating: "Heating", other: "Other" },
-      nextOn: {
-        heat: (a, b, t) =>
-          `Off-peak heating planned from ${a} to ${b}${t ? ` if the tank is below ${t} °C` : ""}. SEE plans to let it heat and will adapt the slot if tomorrow's sun is enough or the tank is hot.`,
-        sun: (a, b) => `ON slot from ${a} to ${b} — SEE will block it, tomorrow's sun should be enough to heat the tank.`,
-        hot: (a, b) => `ON slot from ${a} to ${b} — no heating planned, the tank is already hot.`,
-        shifted: (a, b, c, d, t, why) =>
-          `Heating moved by SEE to ${a}–${b} (instead of ${c}–${d}) ${why}${t ? `, up to ${t} °C` : ""}. It may still adapt it until it starts.`,
-        why: { power: "to stay within the subscribed power", battery: "to let the batteries charge" },
-      },
+    dev: {
+      title: "Large consumers",
+      pick: (n) => `Choose up to ${n} devices to show next to the home.`,
+      fixed: "These devices are set in the card configuration.",
+      other: "Another device",
+      choose: "Choose a power measurement",
+      full: (n) => `${n} devices already chosen`,
     },
-    settings: "SEE settings",
-    close: "Close",
-    notLoaded: "This card is not loaded: check that the matching integration is installed.",
-    editor: {
-      show_tariff: "Current tariff block",
-      show_batteries: "Batteries block",
-      show_router: "Solar router block",
-      show_plan: "Plan for tomorrow block",
-      show_power: "Panel power block",
-      gauge_warn: "Gauge orange from (%)",
-      gauge_crit: "Gauge red from (%)",
-    },
+    adv: { today: "Today", none: "No advice today.", sent: (d) => `Sent: ${d}`, unsent: "Not sent as a notification", received: "Advice received", empty: "None so far.", report: "Last month's report", noReport: "No report yet." },
+    editor: { devices: "Devices next to the home (4 at most; empty: chosen in the card)" },
   },
 };
 
-const eEsc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const eNum = (v) => {
-  const n = parseFloat(v);
-  return Number.isFinite(n) ? n : null;
-};
-const BAD = new Set(["unavailable", "unknown", "none", ""]);
+/* Tout passe par la maison : elle prend d'abord le solaire, puis la batterie, puis le réseau */
+function eSplit({ solar = 0, gin = 0, gout = 0, dis = 0, cha = 0 }) {
+  const house = Math.max(0, solar + gin + dis - gout - cha);
+  const s = Math.min(Math.max(0, solar), house);
+  const b = Math.min(Math.max(0, dis), house - s);
+  return { solar: s, battery: b, grid: house - s - b };
+}
 
-/* Date au format attendu par un champ datetime-local (heure du navigateur) */
-const eLocalInput = (d) => {
-  if (!d || isNaN(d)) return "";
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+const I = {
+  plan: "mdi:calendar-clock",
+  conseil: "mdi:lightbulb-on-outline",
+  batterie: "mdi:home-battery-outline",
+  routeur: "mdi:water-boiler",
+  fbat: "mdi:battery-charging-high",
+  feau: "mdi:thermometer-chevron-up",
 };
-/* Date proposée : le début des heures creuses le moins cher, à plus de 12 h d'ici (après la nuit qui vient) */
-const eNextCheap = (steps) => {
-  const from = Date.now() + 12 * 3600000;
-  let best = null;
-  (steps || []).forEach((s, i) => {
-    const t = new Date(s.start);
-    if (t < from || !s.off_peak || eNum(s.price) === null || steps[i - 1]?.off_peak) return;
-    if (!best || s.price < best.price - 1e-6) best = { t, price: s.price };
-  });
-  if (best) return best.t;
-  const d = new Date(Date.now() + 24 * 3600000);
-  d.setMinutes(0, 0, 0);
-  return d;
+
+const MAX_DEV = 4;
+/* Chauffe-eau : bleu à 20 °C ou moins, jaune à 38, orange à 47, presque rouge à 55, rouge à 60 °C ou plus, en dégradé (bleu clair puis jaune pâle entre les deux, pour éviter le gris) */
+const HEAT = [[20, [47, 125, 225]], [28, [125, 195, 238]], [33, [248, 232, 150]], [38, [250, 208, 50]], [47, [245, 140, 35]], [55, [226, 60, 40]], [60, [212, 32, 36]]];
+const heat = (t) => {
+  if (t === null) return "transparent";
+  const x = Math.min(60, Math.max(20, t));
+  const n = Math.max(1, HEAT.findIndex((h) => x <= h[0]));
+  const [[ta, a], [tb, b]] = [HEAT[n - 1], HEAT[n]];
+  return `rgb(${a.map((v, i) => Math.round(v + ((b[i] - v) * (x - ta)) / (tb - ta))).join(",")})`;
 };
-/* Même calcul que planner.full_charge_outlook : fin, coût et part en heures pleines */
-const eFullEstimate = (steps, at, kwh, watts, limit) => {
-  const len = steps.length > 1 ? new Date(steps[1].start) - new Date(steps[0].start) : 900000;
-  let left = kwh;
-  let cost = 0;
-  let peak = 0;
-  let known = true;
-  let end = at.getTime();
-  for (const s of steps) {
-    const st = new Date(s.start).getTime();
-    if (left <= 1e-6) break;
-    if (st + len <= at.getTime()) continue;
-    const begin = Math.max(st, at.getTime());
-    const house = (eNum(s.consumption) || 0) / (len / 3600000) * 1000;
-    const w = Math.max(0, Math.min(watts, limit === null ? watts : limit - house));
-    const taken = Math.min(left, (w / 1000) * ((st + len - begin) / 3600000));
-    if (taken > 0) {
-      end = begin + (taken / (w / 1000)) * 3600000;
-      if (eNum(s.price) === null) known = false;
-      else cost += taken * s.price;
-      if (!s.off_peak) peak += taken;
-    }
-    left -= taken;
-  }
-  if (left > 1e-6) {
-    known = false;
-    const horizon = steps.length ? new Date(steps[steps.length - 1].start).getTime() + len : 0;
-    end = Math.max(end, horizon, at.getTime()) + (left / (watts / 1000)) * 3600000;
-  }
-  return { end: new Date(end), cost: known ? cost : null, peak };
+const tank = (v, aria) => `<svg width="76" height="126" viewBox="0 0 76 126" role="img" aria-label="${esc(aria)}"><g fill="none" stroke="var(--secondary-text-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="72" height="100" rx="13"/><path d="M14 102 V109 H62 V102 M26 109 V114 M50 109 V114 M22 114 H30 V118 H22 Z M46 114 H54 V118 H46 Z M26 118 V124 M50 118 V124"/></g><rect x="6" y="6" width="64" height="92" rx="9" fill="${heat(v)}"/><circle cx="38" cy="52" r="26" fill="var(--card-background-color,#fff)" stroke="var(--secondary-text-color)" stroke-width="2"/><text x="38" y="58" text-anchor="middle" style="font-size:17px;font-weight:500">${v === null ? "—" : `${nf(v)} °C`}</text></svg>`;
+
+/* Forçages demandés par la personne : départ, niveau ou température, puissance */
+const FORCE = {
+  bat: { kind: "battery", u: "%", picks: [60, 70, 80, 90, 100], lo: 10, hi: 100 },
+  eau: { kind: "water", u: "°C", picks: [45, 50, 55, 60, 65], lo: 30, hi: 65 },
 };
+const FORCE_MIN_W = 300;
+/* Case → entité de SEE */
+const FIELDS = { ln: "reserve_soc", lx: "level_max", cn: "charge_power_min", cx: "charge_power_max", dn: "discharge_power_min", dx: "discharge_power_max" };
+
+const CSS = `
+:host{display:block}*{box-sizing:border-box}[hidden]{display:none!important}
+ha-card{overflow:hidden;font-size:14px;line-height:1.5;color:var(--primary-text-color)}
+.box{container-type:inline-size}
+button{font:inherit;color:inherit;background:none;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
+.sec{padding:14px 16px;border-bottom:1px solid var(--divider-color)}.sec:last-child{border-bottom:0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px}.mid{align-items:center}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:36px}.wrap{flex-wrap:wrap}
+.t{font-size:18px;font-weight:500}.st{font-size:16px;font-weight:500}.mut{color:var(--secondary-text-color)}.sm{font-size:13px}
+.val{font-weight:500;white-space:nowrap}
+.sw{width:44px;height:24px;border-radius:12px;border:0;padding:0;background:var(--disabled-text-color,#9aa0a6);position:relative;flex:none}
+.sw::before{content:"";position:absolute;inset:-10px -4px}
+.sw i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
+.sw[aria-checked=true]{background:${COL.battery}}.sw[aria-checked=true] i{left:22px}.sw:disabled{opacity:.45;cursor:default}
+.accs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.acc.sun{border-color:${COL.solar};background:color-mix(in srgb,${COL.solar} 14%,transparent)}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.pick button,.go{border:1px solid var(--divider-color);border-radius:8px;padding:8px 14px;min-height:44px}.pick button[aria-checked=true]{border-color:${COL.battery};background:color-mix(in srgb,${COL.battery} 18%,transparent);font-weight:500}.pick input{font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--divider-color);border-radius:8px;padding:6px 10px;min-height:44px}.pick button:disabled,.go:disabled{opacity:.45;cursor:default}.sl{display:flex;align-items:center;gap:12px;min-height:44px}.sl input{flex:1;min-width:0;height:32px;accent-color:${COL.battery}}.sl b{min-width:68px;text-align:right}.go{width:100%;margin-top:12px;background:${COL.battery};color:#fff;border:0;font-weight:500}
+.acc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:98px;min-height:72px;font-size:13px;padding:8px;border:1px solid var(--divider-color);border-radius:10px}
+.acc:hover{background:color-mix(in srgb,var(--primary-text-color) 5%,transparent)}
+.al{display:flex;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--divider-color);background:color-mix(in srgb,var(--error-color,#db4437) 16%,transparent)}
+.al ha-icon{color:var(--error-color,#db4437);flex:none}
+.pan{background:color-mix(in srgb,var(--primary-text-color) 6%,transparent);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:13px}
+.pan .b{display:flex;gap:8px;margin-top:8px}.pan .b button{border:1px solid var(--divider-color);border-radius:8px;padding:8px 14px;min-height:40px}
+.line{display:flex;gap:20px;flex-wrap:wrap}.side{display:flex;flex-direction:column;align-items:center;gap:12px;flex:0 0 148px}.side .acc,.btns{width:148px}.side.rt{align-items:flex-start}.main{flex:1 1 240px;min-width:0}
+.lvl{display:flex;align-items:center;gap:10px}.big{font-size:22px;font-weight:500;white-space:nowrap}
+.btns{display:flex;flex-direction:column;gap:8px;align-items:stretch}.res{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px}
+.g{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 18px;gap:8px;align-items:center;margin-top:8px}.c{text-align:center}
+.num{width:100%;height:40px;text-align:right;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid var(--divider-color);border-radius:8px;padding:6px 8px}
+.num:disabled{color:var(--secondary-text-color);background:color-mix(in srgb,var(--primary-text-color) 6%,transparent)}.num.bad{border-color:var(--error-color,#d93025)}
+.err{color:var(--error-color,#d93025)}
+.add{border:1px solid var(--divider-color);border-radius:8px;padding:6px 10px;min-height:40px;font-size:13px}.ck{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--divider-color);padding:4px 0;text-align:left}.ck span{flex:1}.ck:disabled{opacity:.45;cursor:default}.ck[aria-checked=true] ha-icon{color:${COL.battery}}select{font:inherit;font-size:16px;width:100%;min-height:44px;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color);border-radius:8px;padding:6px 8px;margin-top:6px}
+.tpl{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:4px}.tp i{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid var(--secondary-text-color);vertical-align:-1px;margin-right:4px}.tp b{font-weight:500}.nw{white-space:normal;text-align:right}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.ro{font-size:12px;min-height:36px;margin-top:4px}
+svg{display:block}svg text{fill:var(--primary-text-color)}svg .s{fill:var(--secondary-text-color)}
+.fl{stroke-width:1.5;opacity:.6}.fl.off{opacity:.25}.arr{display:none}@media(prefers-reduced-motion:reduce){.arr{display:inline}.sw i{transition:none}}
+@container (max-width:539px){.two{grid-template-columns:minmax(0,1fr)}.side{flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center}.side.rt{align-items:center}#flx{max-width:380px;margin:0 auto}.accs .acc{flex:1}}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:8}
+.dg{--ht:calc(var(--header-height,56px) + var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px);--hb:calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) + 12px);position:fixed;z-index:9;left:0;right:0;top:var(--ht);bottom:var(--hb);margin:auto;height:fit-content;width:min(600px,calc(100vw - 16px));max-height:calc(100dvh - var(--ht) - var(--hb));display:flex;flex-direction:column;overflow:hidden;border-radius:14px;background:var(--card-background-color,#fff);color:var(--primary-text-color);font-size:14px;line-height:1.5;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.dh{flex:none;display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--card-background-color,#fff);border-bottom:1px solid var(--divider-color);font-size:16px;font-weight:500}
+.dh button{border:1px solid var(--divider-color);border-radius:8px;padding:8px 12px;min-height:40px;font-size:14px;white-space:nowrap}
+.df{display:none;flex:none;padding:8px 12px;border-top:1px solid var(--divider-color)}.df button{width:100%;min-height:48px;border:1px solid var(--divider-color);border-radius:10px;font-size:16px;font-weight:500}
+@media (max-width:600px){.dh button{display:none}.dh{min-height:48px}.df{display:block}}
+.db{padding:8px;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.txt{padding:8px 10px 14px}.li{padding:8px 0;border-bottom:1px solid var(--divider-color)}.h{font-weight:500;margin-top:14px}
+`;
 
 class ChefOrchestreEnergieCard extends HTMLElement {
   static getConfigElement() {
     return document.createElement("chef-orchestre-energie-card-editor");
   }
   static getStubConfig() {
-    return { show_tariff: true, show_batteries: true, show_router: true, show_plan: true, show_power: true };
+    return {};
   }
   setConfig(config) {
     this._config = { ...(config || {}) };
-    this._sig = null;
-    if (this._hass) this._render();
-  }
-  set hass(hass) {
-    this._hass = hass;
-    if (this._popCard) this._popCard.hass = hass;
-    const sig = this._signature();
-    if (sig !== this._sig) this._render();
+    if (this._built) {
+      this._sig = null;
+      this._watch();
+      this._update();
+    }
   }
   getCardSize() {
-    return 2 + BLOCKS.filter((b) => this._config?.[b]).length * 3;
+    return 14;
   }
   getGridOptions() {
     return { columns: 12, min_columns: 6, rows: "auto" };
   }
-
-  /* ---------------------------------------------------------------- langue et formats */
-  get _lang() {
-    return (this._hass?.locale?.language || this._hass?.language || "en").slice(0, 2);
+  connectedCallback() {
+    this._timer = setInterval(() => this._loadEnergy(), 300000);
+    if (this._hass && this._built) this._loadEnergy();
+    this._animate();
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    cancelAnimationFrame(this._raf);
+    this._close();
   }
   get _t() {
     return ENERGY_I18N[this._lang] || ENERGY_I18N.en;
   }
-  get _locale() {
-    return this._hass?.locale?.language || this._lang;
-  }
-  _n(v, digits = 1) {
-    const n = eNum(v);
-    if (n === null) return null;
-    return new Intl.NumberFormat(this._locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
-  }
-  _price(v) {
-    const s = this._n(v, 4);
-    return s === null ? this._t.unavailable : `${s} €/kWh`;
-  }
-  _kwh(v) {
-    const s = this._n(v, 1);
-    return s === null ? "—" : `${s} kWh`;
-  }
-  _w(v) {
-    const n = eNum(v);
-    if (n === null) return this._t.unavailable;
-    if (Math.abs(n) >= 1000) return `${this._n(n / 1000, 2)} kW`;
-    return `${this._n(n, 0)} W`;
-  }
-  _time(v) {
-    if (!v || BAD.has(String(v))) return null;
-    const d = new Date(v);
-    if (isNaN(d)) return null;
-    return d.toLocaleTimeString(this._locale, { hour: "2-digit", minute: "2-digit" });
-  }
-
-  /* « lun. 14 déc. 22:30 », ou l'heure seule pour aujourd'hui */
-  _day(v) {
-    const d = v instanceof Date ? v : new Date(v);
-    if (isNaN(d)) return "—";
-    const hour = d.toLocaleTimeString(this._locale, { hour: "2-digit", minute: "2-digit" });
-    if (d.toDateString() === new Date().toDateString()) return hour;
-    return `${d.toLocaleDateString(this._locale, { weekday: "short", day: "numeric", month: "short" })} ${hour}`;
-  }
-
-  /* ---------------------------------------------------------------- entités */
-  _entities() {
-    const out = { chef: {}, tariff: {}, zendure: {} };
-    const all = Object.values(this._hass.entities || {});
-    for (const e of all) {
-      if (e.platform === CHEF && e.translation_key && !(e.translation_key in out.chef)) out.chef[e.translation_key] = e.entity_id;
+  set hass(h) {
+    this._hass = h;
+    if (this._pop) this._pop.hass = h;
+    LOC = h.locale?.language || h.language || "en";
+    const lang = LOC.slice(0, 2);
+    if (!this._built || lang !== this._lang) {
+      this._lang = lang;
+      this._build();
+      this._sig = this._reg = null;
     }
-    return { all, ...out };
+    if (h.entities !== this._reg) {
+      this._reg = h.entities;
+      this._find();
+      this._sig = null;
+    }
+    const sig = this._ids.map((id) => h.states[id]?.last_updated).join();
+    if (sig === this._sig) return;
+    this._sig = sig;
+    this._update();
   }
-  _state(id) {
+
+  /* ------------------------------------------------------------ entités */
+  _s(id) {
     return id ? this._hass.states[id] : undefined;
   }
-  /* toutes les entités de SEE d'une clé (une par batterie ou par routeur) */
-  _chefByKey(all, key) {
-    return all.filter((e) => e.platform === CHEF && e.translation_key === key).map((e) => e.entity_id);
+  _ok(id) {
+    const s = this._s(id);
+    return !!s && !BAD.has(s.state);
   }
-  _chefForDevice(all, key, deviceId) {
-    return this._chefByKey(all, key).find((id) => this._state(id)?.attributes?.device_id === deviceId);
+  _n(id) {
+    return num(this._s(id)?.state);
   }
-  _ok(st) {
-    return st && !BAD.has(String(st.state));
+  _p(id) {
+    const v = this._n(id);
+    return v === null ? null : this._s(id).attributes.unit_of_measurement === "kW" ? v * 1000 : v;
   }
-  _byDevice(all, deviceId, platform) {
-    const map = {};
-    for (const e of all) {
-      if (e.device_id === deviceId && e.platform === platform && e.translation_key && !(e.translation_key in map)) {
-        map[e.translation_key] = e.entity_id;
+  get _a() {
+    return this._s(this._see.night_plan)?.attributes || {};
+  }
+  _dev(platform, device) {
+    const m = {};
+    for (const e of this._all) if (e.platform === platform && e.device_id === device && e.translation_key) m[e.translation_key] ??= e.entity_id;
+    return m;
+  }
+  _find() {
+    this._all = Object.values(this._hass.entities || {});
+    this._see = {};
+    this._routSw = [];
+    this._fullIds = [];
+    for (const e of this._all) {
+      if (e.platform !== SEE || !e.translation_key) continue;
+      if (e.translation_key === "router_control") this._routSw.push(e.entity_id);
+      if (e.translation_key === "full_charge_days") this._fullIds.push(e.entity_id);
+      this._see[e.translation_key] ??= e.entity_id;
+    }
+    const a = this._s(this._see.auto_control)?.attributes || {};
+    let ids = a.battery_device_ids;
+    if (!Array.isArray(ids) || !ids.length) ids = [...new Set(this._all.filter((e) => e.platform === ZEN && e.translation_key === "electric_level").map((e) => e.device_id))];
+    this._main = ids.includes(a.controlled_device_id) ? a.controlled_device_id : ids[0];
+    this._zen = this._dev(ZEN, this._main);
+    const units = ids.filter((d) => d !== this._main);
+    this._units = (units.length ? units : [this._main]).filter(Boolean).map((d) => ({ name: this._name(d), ...this._dev(ZEN, d) }));
+    this._routers = (this._a.routers || []).map((r) => ({ id: r.device_id, name: r.name, ...this._dev(ROU, r.device_id) }));
+    this._watch();
+  }
+  _name(d) {
+    const x = this._hass.devices?.[d];
+    return x?.name_by_user || x?.name || this._t.battery;
+  }
+  _watch() {
+    const s = this._see;
+    if (!s) return;
+    this._ids = [
+      s.auto_control, s.battery_control, s.night_plan, s.power_alert, s.reserve, s.full_charge, s.board_power, ...Object.values(FIELDS).map((k) => s[k]),
+      ...this._fullIds, ...this._routSw, this._a.tariff_entity,
+      this._zen.electric_level, this._zen.battery_power, this._zen.charge_power_limit,
+      ...this._units.flatMap((u) => [u.electric_level, u.min_soc]),
+      ...this._routers.flatMap((r) => [r.routed_power, r.routed_energy_today]),
+      ...(this._src ? [...this._src.gridW, ...this._src.solarW] : []),
+      ...this._devList().map((d) => d.id),
+    ].filter(Boolean);
+  }
+
+  /* ------------------------------------------------------------ énergie du jour */
+  async _loadEnergy() {
+    if (!this._hass || this._busy) return;
+    this._busy = true;
+    try {
+      if (!this._src) {
+        const prefs = await this._hass.callWS({ type: "energy/get_prefs" }).catch(() => ({}));
+        const list = prefs.energy_sources || [];
+        const pick = (type, key) => list.filter((x) => x.type === type).map((x) => x[key]).filter(Boolean);
+        this._src = {
+          solar: pick("solar", "stat_energy_from"), gin: pick("grid", "stat_energy_from"), gout: pick("grid", "stat_energy_to"),
+          dis: pick("battery", "stat_energy_from"), cha: pick("battery", "stat_energy_to"),
+          gridW: pick("grid", "stat_rate"), solarW: pick("solar", "stat_rate"),
+          devs: (prefs.device_consumption || []).filter((x) => x.stat_rate).map((x) => ({ id: x.stat_rate, name: (x.name || "").trim() || this._label(x.stat_rate) })),
+        };
+        this._watch();
+        this._sig = null;
+        this._update();
       }
-    }
-    return map;
-  }
-  _deviceName(id) {
-    const d = this._hass.devices?.[id];
-    return d?.name_by_user || d?.name || id;
-  }
-  _signature() {
-    if (!this._hass) return null;
-    const ids = this._watched || [];
-    return [this._lang, ...ids.map((id) => this._hass.states[id]?.last_updated + "|" + this._hass.states[id]?.state)].join(";");
-  }
-
-  /* ---------------------------------------------------------------- rendu */
-  _render() {
-    if (!this._hass || !this._config) return;
-    if (!this.shadowRoot) {
-      this.attachShadow({ mode: "open" });
-      this.shadowRoot.innerHTML = `<style>${ENERGY_STYLE}</style><ha-card><div id="main"></div></ha-card><div id="pop"></div>`;
-      this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
-    }
-    const t = this._t;
-    const ents = this._entities();
-    const watched = [];
-    const main = this.shadowRoot.getElementById("main");
-    if (!ents.chef.night_plan) {
-      main.innerHTML = `<div class="msg warn"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${eEsc(t.noChef)}</span></div>`;
-      this._watched = [];
-      this._sig = this._signature();
-      return;
-    }
-    const sw = this._state(ents.chef.auto_control);
-    const plan = this._state(ents.chef.night_plan);
-    watched.push(ents.chef.auto_control, ents.chef.night_plan);
-    const pa = plan?.attributes || {};
-    const on = sw?.state === "on";
-    const batteryOk = pa.battery_ok !== false;
-    const ctx = { ents, sw, plan, pa, on, batteryOk, watched };
-    const c = this._config;
-    main.innerHTML = [
-      this._header(ctx),
-      c.show_tariff ? this._tariff(ctx) : "",
-      c.show_batteries ? this._batteries(ctx) : "",
-      c.show_router ? this._router(ctx) : "",
-      c.show_plan ? this._plan(ctx) : "",
-      c.show_power ? this._power(ctx) : "",
-      this._footer(),
-    ].join("");
-    this._watched = watched.filter(Boolean);
-    this._sig = this._signature();
-  }
-
-  _header({ sw, on, batteryOk }) {
-    const t = this._t;
-    const disabled = !sw || !batteryOk;
-    return `<div class="head">
-      <div class="titles"><div class="title">${eEsc(this._config.name || t.title)}</div><div class="sub">${eEsc(t.subtitle)}</div></div>
-      <button class="pilot ${on ? "on" : "off"}" data-act="toggle" ${disabled ? "disabled" : ""} role="switch" aria-checked="${on}">
-        <span class="knob"></span><span>${eEsc(on ? t.pilotOn : t.pilotOff)}</span>
-      </button>
-    </div>`;
-  }
-
-  _section(icon, title, body, action, toggle) {
-    // Bouton « i » du titre : à quoi sert le bloc et ce qu'il fait
-    const key = SECTION_INFO[icon];
-    const text = key && this._t.info[key];
-    return `<section><div class="sh"><ha-icon icon="${icon}"></ha-icon><span>${eEsc(title)}</span>${text ? this._info(key) : ""}<span class="grow"></span>${toggle || ""}</div>${text ? this._bubble(key, text) : ""}${body}${action || ""}</section>`;
-  }
-  _info(key) {
-    return `<button class="ibtn ${this._openInfo === key ? "open" : ""}" data-act="info" data-key="${eEsc(key)}" aria-label="Information" aria-expanded="${this._openInfo === key}">i</button>`;
-  }
-  _bubble(key, text, cls = "") {
-    return this._openInfo === key ? `<div class="bubble ${cls}">${eEsc(text)}</div>` : "";
-  }
-  _mini(act, on, disabled, key = "", label = "") {
-    return `<button class="mini ${on ? "on" : ""}" data-act="${act}" data-key="${eEsc(key)}" role="switch" aria-checked="${on}" aria-label="${eEsc(label)}" ${disabled ? "disabled" : ""}><span class="knob"></span></button>`;
-  }
-  _action(act, icon, label) {
-    return `<button class="act" data-act="${act}"><ha-icon icon="${icon}"></ha-icon><span>${eEsc(label)}</span><ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>`;
-  }
-  _warn(text, act, label) {
-    const link = act ? `<button class="link" data-act="${act}">${eEsc(label)}</button>` : "";
-    return `<div class="msg warn"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${eEsc(text)} ${link}</span></div>`;
-  }
-
-  /* ---- Tarif en cours (ha-tarifs-electricite, entité prix_actuel) */
-  _tariff({ pa, watched }) {
-    const t = this._t.tariff;
-    const st = this._state(pa.tariff_entity);
-    watched.push(pa.tariff_entity);
-    if (pa.tariff_ok === false || !st) {
-      return this._section("mdi:cash-clock", t.title, this._warn(t.missing, "repairs", t.repairs));
-    }
-    const a = st.attributes || {};
-    const period = a.periode_libelle || (a.periode ? String(a.periode).toUpperCase() : this._t.unavailable);
-    const tempo = a.couleur_tempo ? t.tempo[String(a.couleur_tempo).toLowerCase()] || a.couleur_tempo : null;
-    const cls = a.heures_creuses ? "hc" : "hp";
-    const next = this._time(a.prochain_changement);
-    const nextTxt = next ? `${a.prochaine_periode_libelle || ""} ${t.at} ${next}`.trim() : "—";
-    const body = `<div class="tariff">
-        <span class="chip ${cls}${a.couleur_tempo ? " tempo-" + eEsc(String(a.couleur_tempo).toLowerCase()) : ""}">${eEsc(period)}</span>
-        ${tempo ? `<span class="chip ghost">${eEsc(tempo)}</span>` : ""}
-        <span class="big">${eEsc(this._ok(st) ? this._price(st.state) : this._t.unavailable)}</span>
-      </div>
-      <div class="rows">
-        <div class="row"><span>${eEsc(t.next)}</span><b>${eEsc(nextTxt)}</b></div>
-        <div class="row"><span>${eEsc(t.other)}</span><b>${eEsc(a.prochain_prix != null ? this._price(a.prochain_prix) : "—")}</b></div>
-      </div>`;
-    return this._section("mdi:cash-clock", t.title, body, this._action("tariff", "mdi:open-in-new", t.open));
-  }
-
-  /* ---- Batteries (ha-zendure-solarflow-local) */
-  _devices({ sw, ents }) {
-    const a = sw?.attributes || {};
-    // Batteries seules : controlled_device_ids contient aussi les routeurs pilotés (v1.3.0)
-    const isBattery = (id) => ents.all.some((e) => e.device_id === id && e.platform === ZENDURE);
-    let ids = Array.isArray(a.battery_device_ids)
-      ? [...a.battery_device_ids]
-      : (Array.isArray(a.controlled_device_ids) ? a.controlled_device_ids : []).filter(isBattery);
-    if (!ids.length) {
-      // Ancien Chef d'orchestre ou interrupteur absent : toutes les batteries Zendure
-      ids = [...new Set(ents.all.filter((e) => e.platform === ZENDURE && e.translation_key === "operating_mode").map((e) => e.device_id))];
-    }
-    return { main: a.controlled_device_id || ids[0], ids };
-  }
-  _ring(soc) {
-    const r = 30;
-    const c = 2 * Math.PI * r;
-    const v = soc === null ? 0 : Math.max(0, Math.min(100, soc));
-    const color = v < 20 ? "var(--error-color, #db4437)" : v < 50 ? "var(--warning-color, #ffa000)" : "var(--success-color, #43a047)";
-    return `<svg class="ring" viewBox="0 0 72 72" aria-hidden="true">
-      <circle cx="36" cy="36" r="${r}" class="track"/>
-      <circle cx="36" cy="36" r="${r}" stroke="${color}" stroke-dasharray="${(c * v) / 100} ${c}" transform="rotate(-90 36 36)" class="val"/>
-      <text x="36" y="41" text-anchor="middle">${soc === null ? "—" : Math.round(v) + " %"}</text></svg>`;
-  }
-  _flow(p) {
-    const t = this._t.bat;
-    const n = eNum(p);
-    if (n === null) return this._t.unavailable;
-    if (Math.abs(n) < 5) return t.resting;
-    return `${n > 0 ? t.charging : t.discharging} ${this._w(Math.abs(n))}`;
-  }
-  /* Dernière charge complète d'une batterie : date, et accès au choix (une ou plusieurs batteries, v1.4.13) */
-  _fullLine(ents, id, watched) {
-    const fullId = this._chefForDevice(ents.all, "full_charge_days", id);
-    watched.push(fullId);
-    const full = this._state(fullId);
-    if (!full) return "";
-    const ft = this._t.full;
-    const a = full.attributes;
-    const days = this._ok(full) ? Math.floor(eNum(full.state)) : null;
-    const thr = eNum(a.threshold_days) ?? 20;
-    const last = a.last_full_charge ? new Date(a.last_full_charge) : null;
-    const date = last && !isNaN(last) ? last.toLocaleDateString(this._locale, { day: "2-digit", month: "2-digit" }) : null;
-    // « estimated » : jour de l'installation, pas une charge réellement vue
-    const label = a.calibrating ? ft.calibrating : days === null ? ft.unknown : a.estimated || !date ? ft.notSeen(days) : ft.days(days, date);
-    const late = a.calibrating || (days !== null && days >= thr);
-    return `<div class="ufull"><button class="fulllink ${late ? "late" : ""}" data-act="fullmenu">${eEsc(label)}<ha-icon icon="mdi:chevron-down"></ha-icon></button>${this._info("full_" + id)}</div>${this._bubble("full_" + id, this._t.info.full, "span2")}`;
-  }
-  _batteries(ctx) {
-    const t = this._t.bat;
-    const { on, batteryOk, watched, ents, pa } = ctx;
-    const batSw = this._state(ents.chef.battery_control);
-    watched.push(ents.chef.battery_control);
-    const batOn = batSw ? batSw.state === "on" : true;
-    const piloted = on && batOn;
-    const toggle = batSw ? this._mini("bat_toggle", piloted, !on, "", t.title) : "";
-    if (!batteryOk) return this._section("mdi:home-battery", t.title, this._warn(t.missing));
-    const { main, ids } = this._devices(ctx);
-    if (!main) return this._section("mdi:home-battery", t.title, this._warn(t.missing));
-    const m = this._byDevice(ents.all, main, ZENDURE);
-    const soc = this._state(m.electric_level);
-    const pw = this._state(m.battery_power);
-    const mode = this._state(m.operating_mode);
-    watched.push(m.electric_level, m.battery_power, m.operating_mode);
-    const modeTxt = !this._ok(mode)
-      ? this._t.unavailable
-      : this._hass.formatEntityState
-        ? this._hass.formatEntityState(mode)
-        : mode.state;
-    const units = ids.filter((id) => id !== main);
-    const rows = (units.length ? units : []).map((id) => {
-      const u = this._byDevice(ents.all, id, ZENDURE);
-      watched.push(u.electric_level, u.battery_power, u.min_soc, u.soc_set);
-      const s = this._state(u.electric_level);
-      const p = this._state(u.battery_power);
-      const lo = this._state(u.min_soc);
-      const hi = this._state(u.soc_set);
-      const pct = (st) => (this._ok(st) ? `${this._n(st.state, 0)} %` : "—");
-      return `<div class="unit">
-        <span class="uname">${eEsc(this._deviceName(id))}</span>
-        <span class="usoc">${this._ok(s) ? this._n(s.state, 0) + " %" : eEsc(this._t.unavailable)}</span>
-        <span class="upow">${eEsc(this._ok(p) ? this._flow(p.state) : this._t.unavailable)}</span>
-        <span class="ulim">${eEsc(t.min)} ${pct(lo)} · ${eEsc(t.max)} ${pct(hi)}</span>
-        ${this._fullLine(ents, id, watched)}
-      </div>`;
-    });
-    const body = `<div class="bat">
-        ${this._ring(this._ok(soc) ? eNum(soc.state) : null)}
-        <div class="rows">
-          <div class="row"><span>${eEsc(units.length ? t.group : this._deviceName(main))}</span><b>${eEsc(this._ok(pw) ? this._flow(pw.state) : this._t.unavailable)}</b></div>
-          <div class="row"><span>${eEsc(t.mode)}</span><b>${eEsc(modeTxt)}</b></div>
-          <div class="note ${piloted ? "piloted" : ""}"><ha-icon icon="${piloted ? "mdi:robot-outline" : "mdi:hand-back-right-outline"}"></ha-icon>${eEsc(piloted ? t.piloted : t.manual)}</div>
-        </div>
-      </div>
-      ${this._costLines(ents, watched)}
-      ${rows.length ? `<div class="units">${rows.join("")}</div>` : this._fullLine(ents, main, watched)}`;
-    return this._section("mdi:home-battery", t.title, body, this._action("zendure", "mdi:open-in-new", t.open), toggle);
-  }
-
-  /* ---- Coût de l'énergie en stock et coût de recharge du mois (v1.4.0, C1/C2) */
-  _costLines(ents, watched) {
-    const t = this._t.bat;
-    const stock = this._state(ents.chef.stock_energy_cost);
-    const cost = this._state(ents.chef.charge_cost_month);
-    watched.push(ents.chef.stock_energy_cost, ents.chef.charge_cost_month);
-    const out = [];
-    if (this._ok(stock) && stock.attributes.solar_share != null) {
-      const txt = t.stock(this._n(stock.attributes.solar_share, 0), this._n(stock.state, 2)) + (stock.attributes.estimated ? ` (${t.estimated})` : "");
-      out.push(`<div class="row"><span>${eEsc(txt)}${this._info("stock")}</span></div>${this._bubble("stock", this._t.info.stock)}`);
-    }
-    if (this._ok(cost)) {
-      const money = new Intl.NumberFormat(this._hass.locale?.language || "fr", { style: "currency", currency: "EUR" }).format(eNum(cost.state));
-      out.push(`<div class="row"><span>${eEsc(t.chargeCost)}${this._info("chargecost")}</span><b>${eEsc(money)}</b></div>${this._bubble("chargecost", this._t.info.chargecost)}`);
-    }
-    return out.length ? `<div class="rows costs">${out.join("")}</div>` : "";
-  }
-
-  /* ---- Routeurs solaires F1ATB (N5, N6) */
-  _router({ pa, on, ents, watched }) {
-    const r = this._t.router;
-    const list = Array.isArray(pa.routers) ? pa.routers : [];
-    if (!list.length) return "";
-    const lines = list.map((x) => {
-      const swId = this._chefForDevice(ents.all, "router_control", x.device_id);
-      watched.push(swId);
-      const sw = this._state(swId);
-      const switchOn = sw ? sw.state === "on" : x.switch_on;
-      const display = x.state === "display_only";
-      const tone = { routing: "good", hot: "good", locked: "blue", boost: "warn", shed: "warn", on_blocked: "blue", shifted: "blue", shift_heat: "warn", hygiene: "warn", spare: "good" }[x.state] || "muted";
-      const state = r.states[x.state] || x.state;
-      const disabled = !on || !x.online || display || !swId;
-      return `<div class="rline ${x.online ? "" : "offline"}">
-        <div class="rhead"><span class="rname">${eEsc(x.name)}</span><span class="muted small">${eEsc(r.usage[x.usage] || x.usage || "")}</span><span class="grow"></span>${this._mini("router_toggle", on && switchOn && !display, disabled, swId || "", x.name)}</div>
-        <div class="rbody">
-          ${x.temperature != null ? `<span class="rtemp">${this._n(x.temperature, 0)} °C</span>` : ""}
-          <span class="rpow">${x.online && x.routed_power != null ? eEsc(this._w(x.routed_power)) : "—"}</span>
-          <span class="chip small ${tone}">${eEsc(state)}</span>
-        </div>
-        ${display ? `<div class="note">${eEsc(r.displayNote)}</div>` : ""}
-        ${this._routerNextOn(x)}
-        <button class="act" data-act="routercard" data-key="${eEsc(x.device_id)}" data-name="${eEsc(x.name || "")}"><ha-icon icon="mdi:open-in-new"></ha-icon><span>${eEsc(r.open)}</span><ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></button>
-      </div>`;
-    });
-    return this._section("mdi:water-boiler", r.title, `<div class="routers">${lines.join("")}</div>`);
-  }
-
-  /* Prochaine plage ON d'ici 24 h et ce que SEE en fera (v1.3.4) */
-  _routerNextOn(x) {
-    const n = x.next_on;
-    const txt = this._t.router.nextOn;
-    const kind = n && n.shifted ? "shifted" : n && n.outlook;
-    const say = kind && kind !== "why" && txt[kind];
-    if (!say || !x.piloted || !x.online) return "";
-    const a = this._time(n.start);
-    const b = this._time(n.end);
-    const t = n.t_below != null ? this._n(n.t_below, 0) : "";
-    const text =
-      kind === "shifted"
-        ? say(a, b, this._time(n.slot_start), this._time(n.slot_end), t, txt.why[n.why] || "")
-        : say(a, b, t);
-    const icon = { heat: "mdi:water-boiler-alert", sun: "mdi:weather-sunny", hot: "mdi:thermometer-check", shifted: "mdi:calendar-arrow-right" }[kind];
-    const tone = kind === "shifted" ? "heat" : kind;
-    return `<div class="note ronext ${eEsc(tone)}"><ha-icon icon="${icon}"></ha-icon><span>${eEsc(text)}</span></div>`;
-  }
-
-  /* ---- Plan pour demain (Chef d'orchestre) */
-  _plan({ plan, pa, on, ents, watched }) {
-    const t = this._t.plan;
-    const keys = ["energy_to_charge", "forecast_solar", "forecast_consumption", "charge_start"];
-    keys.forEach((k) => watched.push(ents.chef[k]));
-    const val = (k) => this._state(ents.chef[k]);
-    const tomorrow = Array.isArray(pa.days) && pa.days[1] && !pa.days[1].empty ? pa.days[1] : null;
-    let verdict = plan?.state;
-    if (!on) verdict = "suspended";
-    else if (verdict === "missing_data" && (pa.missing || []).includes("solar_forecast")) verdict = "no_solar";
-    const label = t.verdict[verdict] || plan?.state || this._t.unavailable;
-    const tone = { charge: "good", not_profitable: "bad", suspended: "muted", missing_data: "bad", no_solar: "bad" }[verdict] || "info";
-    const paused = !on;
-    const start = this._time(val("charge_start")?.state);
-    const end = this._time(pa.charge_end);
-    const slot = paused || plan?.state !== "charge" || !start ? "—" : end ? `${start} – ${end}` : start;
-    const gap = eNum(pa.price_gap);
-    const thr = eNum(pa.gain_threshold);
-    const gapTxt = gap === null || pa.tariff_ok === false ? "—" : `${this._n(gap, 3)} €/kWh${thr !== null ? ` (${t.threshold} ${this._n(thr, 3)})` : ""}`;
-    const minSoc = eNum(pa.applied_min_soc);
-    const minTxt = minSoc === null ? "—" : `${this._n(minSoc, 0)} %`;
-    // R1 (v1.3.5) : réserve des heures creuses d'une nuit non rentable, sous la valeur en cours
-    const rFrom = this._time(pa.reserve_from);
-    const rUntil = this._time(pa.reserve_until);
-    const reserveTxt = pa.reserve_soc != null && rFrom && rUntil ? t.reserveSpan(this._n(pa.reserve_soc, 0), rFrom, rUntil) : "";
-    const rows = [
-      // v1.4.0 (ex-1.3.7) : même découpage de journée que la carte Chef d'orchestre (day_start)
-      [t.solar, tomorrow ? this._kwh(tomorrow.solar_kwh) : this._kwh(val("forecast_solar")?.state)],
-      [t.consumption, tomorrow ? this._kwh(tomorrow.consumption_kwh) : this._kwh(val("forecast_consumption")?.state)],
-      [t.toCharge, paused ? "—" : this._kwh(val("energy_to_charge")?.state)],
-      [t.gap, gapTxt, gap !== null && thr !== null && pa.tariff_ok !== false ? (gap >= thr ? "good" : "bad") : "", "gain"],
-      [t.slot, slot],
-      [t.minSoc, minTxt, "", "minsoc"],
-      ...(reserveTxt ? [["", reserveTxt, "sub"]] : []),
-    ];
-    // v1.4.12 : charge complète prévue, avec son départ, son coût et un accès direct au report
-    const fullAct = on && t.full[pa.full_charge_planned] ? pa.full_charge_planned : null;
-    const fullBits = [];
-    if (fullAct) {
-      if (fullAct === "scheduled") fullBits.push(t.fullFrom(this._day(pa.full_charge_at)));
-      if (fullAct === "now" || fullAct === "scheduled") {
-        if (eNum(pa.full_charge_kwh) !== null) fullBits.push(`≈ ${this._kwh(pa.full_charge_kwh)}${eNum(pa.full_charge_cost) !== null ? ` (≈ ${this._n(pa.full_charge_cost, 2)} €)` : ""}`);
-        if (pa.full_charge_end) fullBits.push(t.fullEnd(this._day(pa.full_charge_end)));
+      const src = this._src;
+      const day = new Date();
+      day.setHours(0, 0, 0, 0);
+      const kinds = ["solar", "gin", "gout", "dis", "cha"];
+      if (!kinds.some((k) => src[k].length)) {
+        this._src = null; // relu au prochain passage, si le tableau Énergie est rempli entre-temps
+        this.$("ro").textContent = this._t.noEnergy;
+        return;
       }
-      if (fullAct !== "sun" && eNum(pa.full_charge_power_used) !== null) fullBits.push(this._w(pa.full_charge_power_used));
+      const stats = await this._hass.callWS({
+        type: "recorder/statistics_during_period", start_time: day.toISOString(), period: "5minute",
+        statistic_ids: kinds.flatMap((k) => src[k]), types: ["change"], units: { energy: "kWh" },
+      });
+      const five = {};
+      for (const k of kinds)
+        for (const id of src[k])
+          for (const r of stats[id] || []) {
+            const at = typeof r.start === "number" ? r.start : Date.parse(r.start);
+            (five[at] ??= {})[k] = (five[at][k] || 0) + Math.max(0, r.change || 0);
+          }
+      const slots = Array.from({ length: 48 }, () => null);
+      for (const [at, v] of Object.entries(five)) {
+        const d = new Date(Number(at));
+        const s = eSplit(v);
+        const o = (slots[d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0)] ??= { solar: 0, battery: 0, grid: 0 });
+        for (const k of ["solar", "battery", "grid"]) o[k] += s[k];
+      }
+      this._slots = slots;
+      this._chart();
+    } catch (e) {
+      this._slots = null;
+      this.$("ch").innerHTML = "";
+      this.$("ro").textContent = this._t.dayErr(e?.message || "");
+    } finally {
+      this._busy = false;
     }
-    const fullHtml = fullAct
-      ? `<div class="row"><span class="lab">${eEsc(t.fullRow)}${this._info("fullplan")}</span><b class="warn">${eEsc(t.full[fullAct])}</b></div>
-        ${this._bubble("fullplan", this._t.info.full)}
-        ${fullBits.length ? `<div class="row sub"><span></span><span class="muted small">${eEsc(fullBits.join(" · "))}</span></div>` : ""}
-        ${pa.full_charge_request === "auto" ? `<div class="muted small">${eEsc(t.fullWhy)}</div>` : ""}
-        ${fullAct === "tonight" && pa.may_not_finish ? `<div class="small"><b class="warn">${eEsc(t.fullLate)}</b></div>` : ""}
-        <div class="row sub"><span></span><button class="fulllink" data-act="fullmenu">${eEsc(t.fullChange)}<ha-icon icon="mdi:chevron-down"></ha-icon></button></div>`
-      : "";
-    const body = `<div class="verdict ${tone}">${eEsc(label)}</div>
-      <div class="rows">${rows
-        .map(([k, v, cls, info]) => cls === "sub" ? `<div class="row sub"><span></span><span class="muted small">${eEsc(v)}</span></div>` : `<div class="row"><span class="lab">${eEsc(k)}${info ? this._info(info) : ""}</span><b class="${cls || ""}">${eEsc(v)}</b></div>${info ? this._bubble(info, this._t.info[info]) : ""}`)
-        .join("")}
-      ${fullHtml}
-      ${pa.full_charge && on ? `<div class="note piloted"><ha-icon icon="mdi:white-balance-sunny"></ha-icon>${eEsc(t.fullCharge)}</div>` : ""}
-      </div>`;
-    return this._section("mdi:calendar-clock", t.title, body, this._action("detail", "mdi:chart-timeline-variant", t.detail));
   }
 
-  /* ---- Puissance au tableau */
-  _power({ ents, watched }) {
-    const t = this._t.power;
-    const st = this._state(ents.chef.board_power);
-    watched.push(ents.chef.board_power);
-    const a = st?.attributes || {};
-    const kva = eNum(a.subscribed_kva);
-    const warn = eNum(this._config.gauge_warn) ?? eNum(a.gauge_warn) ?? 80;
-    const crit = eNum(this._config.gauge_crit) ?? eNum(a.gauge_crit) ?? 95;
-    const p = this._ok(st) ? eNum(st.state) : null;
-    const parts = [];
-    if (!a.power_entity) {
-      parts.push(this._warn(t.noSensor));
-    } else {
-      const pct = p !== null && kva ? (p / (kva * 1000)) * 100 : null;
-      const level = pct === null ? "" : pct >= crit ? "crit" : pct >= warn ? "warn" : "ok";
-      const kvaTxt = kva ? `${this._n(kva, 0)} kVA` : "? kVA";
-      parts.push(`<div class="gauge-head"><span class="big">${eEsc(p === null ? this._t.unavailable : this._w(p))}</span>
-          <span class="muted">${eEsc(t.of)} ${eEsc(kvaTxt)}</span></div>
-        <div class="gauge ${level}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct === null ? 0 : Math.round(pct)}">
-          <div class="fill" style="width:${pct === null ? 0 : Math.min(100, pct).toFixed(1)}%"></div>
-          <div class="tick" style="left:${warn}%"></div><div class="tick" style="left:${crit}%"></div>
-        </div>`);
-      if (!kva) parts.push(this._warn(t.noKva));
-      else if (a.margin_w != null) parts.push(`<div class="rows"><div class="row"><span class="lab">${eEsc(t.margin)}${this._info("margin")}</span><b class="${level === "ok" ? "" : level}">${eEsc(this._w(a.margin_w))}</b></div>${this._bubble("margin", this._t.info.margin)}</div>`);
-    }
-    const loads = Array.isArray(a.loads) ? a.loads : [];
-    if (loads.length) {
-      parts.push(
-        `<div class="loads">${loads
-          .map((l) => {
-            const state = l.running === true ? t.running : l.running === false ? t.stopped : t.unknown;
-            const measured = l.current_w != null;
-            const pw = this._w(measured ? l.current_w : l.power_w);
-            return `<div class="load ${l.running ? "run" : ""}"><span class="dot"></span><span class="lname">${eEsc(l.name)}${l.battery === false ? `<span class="chip small ghost">${eEsc(t.grid)}</span>` : ""}</span><span class="muted">${eEsc(state)}</span><b class="${measured ? "" : "nominal"}">${eEsc(measured ? pw : `${t.nominal} ${pw}`)}</b></div>`;
-          })
-          .join("")}</div>`
-      );
-    } else {
-      parts.push(`<div class="muted small">${eEsc(t.noLoads)}</div>`);
-    }
-    return this._section("mdi:flash", t.title, parts.join(""));
+  /* ------------------------------------------------------------ structure */
+  $(id) {
+    return this.shadowRoot.getElementById(id);
   }
-
-  _footer() {
-    return `<div class="foot">${this._action("settings", "mdi:cog-outline", this._t.settings)}</div>`;
-  }
-
-  /* ---------------------------------------------------------------- actions */
-  _navigate(path) {
-    history.pushState(null, "", path);
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-  }
-  _onClick(ev) {
-    const btn = ev.composedPath().find((n) => n.dataset?.act);
-    if (!btn || btn.disabled) return;
-    const act = btn.dataset.act;
-    const ents = this._entities();
-    const plan = this._state(ents.chef.night_plan);
-    const sw = this._state(ents.chef.auto_control);
-    if (act === "toggle" && sw) {
-      this._hass.callService("switch", sw.state === "on" ? "turn_off" : "turn_on", { entity_id: sw.entity_id });
-    } else if (act === "repairs") {
-      this._navigate("/config/repairs");
-    } else if (act === "settings") {
-      this._navigate(`/config/integrations/integration/${CHEF}`);
-    } else if (act === "tariff") {
-      this._open("tarifs-electricite-card", { type: "custom:tarifs-electricite-card", entity: plan?.attributes?.tariff_entity, afficher_frise: true, afficher_tempo: true, afficher_grille: true }, this._t.tariff.title);
-    } else if (act === "zendure") {
-      const { main } = this._devices({ sw, ents });
-      this._open("zendure-solarflow-card", { type: "custom:zendure-solarflow-card", device_id: main, show_history: true, show_flow: true }, this._t.bat.title);
-    } else if (act === "detail") {
-      this._open("chef-orchestre-card", { type: "custom:chef-orchestre-card", show_chart: true, show_modes: true, show_settings: true }, this._t.plan.title);
-    } else if (act === "close") {
+  _build() {
+    const t = this._t;
+    const again = this._built;
+    this._built = true;
+    if (again) {
       this._close();
-    } else if (act === "info") {
-      this._openInfo = this._openInfo === btn.dataset.key ? null : btn.dataset.key;
-      this._render();
-    } else if (act === "bat_toggle" && ents.chef.battery_control) {
-      const st = this._state(ents.chef.battery_control);
-      this._hass.callService("switch", st?.state === "on" ? "turn_off" : "turn_on", { entity_id: ents.chef.battery_control });
-    } else if (act === "router_toggle" && btn.dataset.key) {
-      const st = this._state(btn.dataset.key);
-      this._hass.callService("switch", st?.state === "on" ? "turn_off" : "turn_on", { entity_id: btn.dataset.key });
-    } else if (act === "routercard") {
-      // La carte du routeur se configure par son sélecteur de mode (entity), pas par l'appareil
-      const sel = ents.all.find(
-        (e) => e.platform === ROUTER && e.device_id === btn.dataset.key && e.translation_key === "operating_mode"
-      );
-      this._open(
-        "f1atb-routeur-card",
-        { type: "custom:f1atb-routeur-card", entity: sel?.entity_id, show_tiles: true, show_controls: true, show_planning: true },
-        btn.dataset.name || this._t.router.title
-      );
-    } else if (act === "fullmenu") {
-      this._menu(ents);
-    } else if (act === "pick") {
-      if (["now", "tonight", "scheduled"].includes(btn.dataset.key)) this._fullForm(plan, btn.dataset.key);
-      else this._pick(ents, btn.dataset.key);
-    } else if (act === "confirm_full") {
-      this._sendFull(plan, btn.dataset.key);
+      Object.keys(this).filter((k) => k.startsWith("_h_")).forEach((k) => delete this[k]);
+    } else this.attachShadow({ mode: "open" });
+    const acc = (k, l) => `<button class="acc" aria-haspopup="dialog" data-pop="${k}"><ha-icon icon="${I[k]}"></ha-icon>${l}</button>`;
+    const sw = (id, l) => `<button class="sw" role="switch" id="${id}" aria-checked="false" aria-label="${l}"><i></i></button>`;
+    const f = (l, k, u, step) => `<div class="g"><span>${l}</span>${["n", "x"].map((m) => `<input class="num" type="number" inputmode="numeric" id="${k}${m}" min="0" step="${step}" aria-label="${l}, ${m === "n" ? t.minimum : t.maximum}">`).join("")}<span>${u}</span></div>`;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card><div class="box">
+<div id="al" role="alert"></div>
+<div class="sec"><div class="row wrap"><span class="t">${t.title}</span><span class="row"><span id="autol"></span>${sw("auto", t.auto)}</span></div>
+<div class="row"><span class="mut">${t.price}<span id="per"></span></span><span class="val t" id="prix"></span></div><div id="tempo"></div></div>
+<div class="sec"><div class="two mid"><div class="accs">${acc("plan", t.plan)}${acc("conseil", t.advice)}${["bat", "eau"].map((k) => `<button class="acc" id="b-${k}" aria-haspopup="dialog" data-pop="f${k}"><ha-icon icon="${I[`f${k}`]}"></ha-icon><span id="t-${k}"></span></button>`).join("")}</div>
+<div><div class="row"><span>${t.batCtl}</span>${sw("bat", t.batCtl)}</div><div id="rsw"></div></div></div>
+<div class="pan" id="conf" hidden><span id="conft" aria-live="polite"></span><div class="b"><button id="cy">${t.confirm}</button><button id="cn0">${t.cancel}</button></div></div></div>
+<div class="sec"><div class="two"><div><div class="row"><span class="st">${t.instant}</span><button class="add" aria-haspopup="dialog" data-pop="conso">${t.addDev}</button></div>
+<svg id="flx" viewBox="0 0 345 306" width="100%" role="img">
+<g fill="none"><path id="f-s" class="fl" d="M150 66 V118" stroke="${COL.solar}"/><path id="f-r" class="fl" d="M66 152 H116" stroke="${COL.grid}"/><path id="f-b" class="fl" d="M150 238 V186" stroke="${COL.battery}"/></g>
+<g class="arr"><path id="a-s" d="M-6 -6 L7 0 L-6 6 Z" fill="${COL.solar}"/><path id="a-r" d="M-6 -6 L7 0 L-6 6 Z" fill="${COL.grid}"/><path id="a-b" d="M-6 -6 L7 0 L-6 6 Z" fill="${COL.battery}"/></g>
+<g fill="var(--card-background-color,#fff)" stroke-width="2.5"><circle cx="150" cy="38" r="28" stroke="${COL.solar}"/><circle cx="38" cy="152" r="28" stroke="${COL.grid}"/><circle cx="150" cy="266" r="28" stroke="${COL.battery}"/><circle cx="150" cy="152" r="34" stroke="var(--secondary-text-color)"/></g>
+<g text-anchor="middle" style="font-size:13px;font-weight:500"><text id="w-s" x="150" y="43"></text><text id="w-r" x="38" y="157"></text><text id="w-b" x="150" y="271"></text><text id="w-m" x="150" y="164"></text></g>
+<g style="font-size:12px"><text class="s" x="184" y="34">${t.solar}</text><text class="s" id="l-r" x="38" y="196" text-anchor="middle">${t.grid}</text><text class="s" x="184" y="264">${t.battery}</text><text class="s" id="l-b" x="184" y="279"></text><text class="s" x="150" y="146" text-anchor="middle">${t.house}</text></g><g id="dev"></g><g id="dots"></g></svg></div>
+<div><div class="row" style="min-height:0"><span class="st">${t.day}</span><span class="val" id="tot"></span></div><svg id="ch" viewBox="0 0 320 190" width="100%" role="img" aria-label="${t.dayAria}"></svg>
+<div class="leg mut"><span><span style="color:${COL.solar}">■</span> ${t.solar}</span><span><span style="color:${COL.battery}">■</span> ${t.battery}</span><span><span style="color:${COL.grid}">■</span> ${t.grid}</span></div>
+<div class="ro" id="ro" aria-live="polite">${t.loading}</div></div></div></div>
+<div class="sec"><div class="st" style="margin-bottom:8px">${t.storage}</div><div class="line"><div class="side"><div class="lvl">
+<svg width="74" height="84" viewBox="0 0 74 84" aria-hidden="true"><rect x="15" y="1" width="16" height="7" rx="2" fill="var(--secondary-text-color)"/><rect x="2" y="8" width="42" height="74" rx="6" fill="none" stroke="var(--secondary-text-color)" stroke-width="2"/><rect id="lv" x="6" width="34" rx="3" fill="${COL.battery}"/><g stroke="var(--primary-text-color)" stroke-width="2"><line id="mx" x1="4" x2="48"/><line id="mn" x1="4" x2="48"/></g><g style="font-size:11px"><text class="s" id="tx" x="50">${t.max}</text><text class="s" id="tn" x="50">${t.min}</text></g></svg><span class="big" id="lvt"></span></div>
+<div class="btns">${acc("batterie", t.batCard)}<div class="res"><span>${t.reserve}</span>${sw("rsv", t.reserve)}<span id="rm"></span></div></div></div>
+<div class="main"><div class="g mut sm" style="margin:0"><span></span><span class="c">${t.min}</span><span class="c">${t.max}</span><span></span></div>
+${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50)}
+<div class="sm err" id="ser" role="alert" style="margin-top:8px"></div><div class="sm" id="rt" style="margin-top:12px"></div><div class="sm mut" id="sum" aria-live="polite" style="margin-top:6px"></div></div></div></div>
+<div id="rou"></div></div></ha-card><div id="pop"></div>`;
+    this._fl = {};
+    this._f ??= { bat: { begin: "now", v: 80, p: null }, eau: { begin: "now", v: 55, p: null } };
+    this._draft = {};
+    this.shadowRoot.querySelectorAll(".num").forEach((el) => {
+      el.addEventListener("input", () => {
+        this._draft[el.id] = el.value === "" ? null : Number(el.value);
+        this._srvErr = "";
+        this._settings();
+      });
+      el.addEventListener("change", () => this._save(el.id));
+    });
+    if (!again) {
+      const r = this.shadowRoot;
+      r.addEventListener("click", (e) => this._click(e));
+      r.addEventListener("input", (e) => this._slide(e));
+      r.addEventListener("change", (e) => {
+        const d = e.target.dataset;
+        if (d?.other !== undefined && e.target.value) this._pickDev(e.target.value);
+        if (d?.care !== undefined) this._call("select", "select_option", { entity_id: this._see.full_charge, option: e.target.value }).catch(() => {});
+      });
+      this._loadEnergy();
+    } else if (this._slots) this._chart();
+  }
+  _call(domain, service, data) {
+    return Promise.resolve(this._hass.callService(domain, service, data));
+  }
+
+  /* ------------------------------------------------------------ mise à jour */
+  _update() {
+    if (!this._see) return;
+    const t = this._t;
+    const a = this._a;
+    if ((a.routers || []).length !== this._routers.length) this._find();
+    const auto = this._s(this._see.auto_control);
+    const on = auto?.state === "on";
+    const set = (el, v, dis) => {
+      el.setAttribute("aria-checked", String(v));
+      el.disabled = !!dis;
+    };
+    set(this.$("auto"), on, !this._ok(this._see.auto_control));
+    this.$("autol").textContent = on ? t.autoOn : t.autoOff;
+    const bat = this._s(this._see.battery_control);
+    set(this.$("bat"), on && bat?.state === "on", !on || !bat);
+    const many = this._routSw.length > 1;
+    this._html("rsw", this._routSw.map((id) => {
+      const s = this._s(id);
+      const label = many ? t.rouCtlOf(this._routers.find((x) => x.id === s?.attributes?.device_id)?.name || t.router) : t.rouCtl;
+      return `<div class="row"><span>${esc(label)}</span><button class="sw" role="switch" data-sw="${esc(id)}" data-l="${esc(label)}" aria-label="${esc(label)}" aria-checked="${on && s?.state === "on"}" ${on && this._ok(id) ? "" : "disabled"}><i></i></button></div>`;
+    }).join(""));
+
+    this._priceLine();
+    this._flows();
+    const soc = this._n(this._zen.electric_level);
+    this.$("lvt").textContent = soc === null ? "—" : `${nf(soc)} %`;
+    this.$("lv").setAttribute("y", 78 - (soc || 0) * 0.66);
+    this.$("lv").setAttribute("height", (soc || 0) * 0.66);
+    this._minSoc = num(a.user_min_soc) ?? Math.max(0, ...this._units.map((u) => this._n(u.min_soc) || 0));
+    this._settings();
+
+    this._html("rou", this._routers.map((r) => {
+      const x = (a.routers || []).find((y) => y.device_id === r.id) || {};
+      const deg = num(x.temperature);
+      const name = this._routers.length > 1 ? esc(r.name) : t.router;
+      const open = `<button class="acc" aria-haspopup="dialog" data-pop="routeur" data-id="${esc(r.id)}"><ha-icon icon="${I.routeur}"></ha-icon>${t.rouCard}</button>`;
+      const water = (x.usage || "water_heater") === "water_heater";
+      const row = (l, v) => `<div class="row"><span>${l}</span><span class="val">${v}</span></div>`;
+      const next = this._nextOn(x);
+      return `<div class="sec">${water ? `<div class="st" style="margin-bottom:8px">${name}</div>` : ""}<div class="line">${water ? `<div class="side">${tank(deg, t.tankAria(deg === null ? t.tempUnknown : `${nf(deg)} °C`))}${open}</div>` : `<div class="side rt"><div class="st">${name}</div>${open}</div>`}
+<div class="main">${water || deg === null ? "" : row(t.temp, `${nf(deg)} °C`)}${row(t.routed, W(this._p(r.routed_power)))}${row(t.routedDay, Wh(this._n(r.routed_energy_today)))}${t.states[x.state] ? `<div class="row"><span>${t.now}</span><span class="val nw">${t.states[x.state]}</span></div>` : ""}${next ? `<div class="sm mut">${esc(next)}</div>` : ""}</div></div></div>`;
+    }).join(""));
+    this._force(a, on);
+    this._alerts(a);
+  }
+  _html(id, h) {
+    if (this[`_h_${id}`] === h) return;
+    this[`_h_${id}`] = h;
+    this.$(id).innerHTML = h;
+  }
+  /* Prochaine plage de chauffe du routeur et ce que SEE en fera */
+  _nextOn(x) {
+    const n = x.next_on;
+    const say = this._t.nextOn[n && (n.shifted ? "shifted" : n.outlook)];
+    return say && x.piloted && x.online ? say(this._hm(n.start), this._hm(n.end), n.t_below != null ? nf(n.t_below) : "") : "";
+  }
+
+  /* ------------------------------------------------------------ prix : heures creuses, Tempo, Base, prix dynamique */
+  _tariff() {
+    return this._s(this._a.tariff_entity);
+  }
+  _priceLine() {
+    const t = this._t;
+    const st = this._tariff();
+    const a = st?.attributes || {};
+    const price = num(st?.state);
+    const color = t.colors[a.couleur_tempo];
+    const kind = a.type_offre === "base" ? "base" : a.type_offre === "dynamique" ? "dyn" : a.heures_creuses ? "cheap" : "peak";
+    const label = (this._lang === "fr" ? a.periode_libelle : t.period[kind]) || "";
+    this.$("prix").textContent = price === null ? t.none : `${nf(price, 4)} €`;
+    this.$("per").textContent = label ? ` · ${label.toLowerCase()}${color ? ` (${color})` : ""}` : "";
+    this._html("tempo", a.type_offre === "tempo" || "tempo_aujourdhui" in a ? this._tempo(a) : "");
+  }
+  /* Le jour Tempo va de 6 h à 6 h : avant 6 h, la couleur en cours est encore celle de la veille */
+  _tempo(a) {
+    const t = this._t.tempo;
+    const early = new Date().getHours() < 6;
+    const d = new Date(Date.now() - (early ? 86400000 : 0));
+    d.setDate(d.getDate() + 1);
+    const next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const guess = (a.tempo_previsions || []).find((x) => x.date === next)?.couleur;
+    const chip = (l, c, sure) => {
+      const n = this._t.colors[c];
+      return `<span class="tp">${l} ${n ? `<i style="background:${TEMPO[c]}"></i><b>${n}</b>${sure ? "" : ` (${t.expected})`}` : t.unknown}</span>`;
+    };
+    return `<div class="tpl sm"><span class="mut">Tempo</span>${chip(early ? t.until6 : t.today, a.tempo_aujourdhui || a.couleur_tempo, true)}${chip(early ? t.after6 : t.tomorrow, a.tempo_demain || guess, !!a.tempo_demain)}</div>`;
+  }
+  /* Prix à une heure donnée ; null au-delà des prix connus */
+  _price(at) {
+    const st = this._tariff();
+    const list = st?.attributes?.previsions || [];
+    if (!list.length) return num(st?.state);
+    return num(list.find((x) => Date.parse(x.debut) <= at && at < Date.parse(x.fin))?.prix);
+  }
+  /* Vrai s'il existe des heures creuses dans ce contrat */
+  _hasCheap() {
+    const a = this._tariff()?.attributes || {};
+    return !!a.heures_creuses || (a.previsions || []).some((x) => x.heures_creuses);
+  }
+  /* Prochaines heures creuses, ou null si on y est déjà ou s'il n'y en a pas */
+  _cheap() {
+    const a = this._tariff()?.attributes || {};
+    const n = (a.previsions || []).find((x) => x.heures_creuses && Date.parse(x.debut) > Date.now());
+    return a.heures_creuses || !n ? null : Date.parse(n.debut);
+  }
+
+  /* ------------------------------------------------------------ forçages : SEE tient l'heure et l'arrêt, la carte montre */
+  _force(a, on) {
+    const t = this._t.f;
+    const F = this._f;
+    const heaters = a.heaters || [];
+    const h = heaters.find((x) => x.device_id === F.eau.dev) || heaters[0];
+    const x = h && (a.routers || []).find((y) => y.device_id === h.device_id);
+    const r = h && this._routers.find((y) => y.id === h.device_id);
+    const soc = this._n(this._zen.electric_level);
+    const st = a.storage || {};
+    const floor = Math.max(this._minSoc ?? 5, st.reserve_on ? st.reserve_soc ?? 0 : 0);
+    /* Surplus : solaire moins la maison, sans compter ce qui va déjà dans l'eau */
+    const sun = this._sw == null || this._hw == null ? 0 : Math.max(0, this._sw - Math.max(0, this._hw - (r ? this._p(r.routed_power) || 0 : 0)));
+    this._sun = sun;
+    const cap = num(this._s(this._zen.charge_power_limit)?.attributes?.max);
+    Object.assign(F.bat, {
+      now: soc, top: cap ?? 2400, adj: a.ceilings_available !== false && cap !== null, hi: num(st.force_level_max) ?? 100,
+      why: !on || this._s(this._see.battery_control)?.state !== "on" ? t.bat.off : soc === null ? t.bat.mute : "",
+    });
+    Object.assign(F.eau, {
+      dev: h?.device_id, now: num(h?.temperature), top: num(h?.power_w), adj: !!h?.power_adjustable && num(h?.power_w) > FORCE_MIN_W, hi: FORCE.eau.hi,
+      why: !h?.controlled ? t.eau.off : x?.online === false ? t.offline : num(h.temperature) === null ? t.eau.mute : "",
+    });
+    F.bat.v = Math.min(F.bat.v, F.bat.hi);
+    for (const k of ["bat", "eau"]) {
+      const run = (F[k].run = a.forcing?.[FORCE[k].kind] || null);
+      const goal = run && `${nf(run.target)} ${FORCE[k].u}`;
+      this.$(`t-${k}`).textContent = !run ? t[k].title : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? t.paused(goal) : t.running(goal);
+    }
+    this.$("b-eau").hidden = !heaters.length;
+    this.$("b-bat").classList.toggle("sun", !!F.bat.run);
+    this.$("b-eau").classList.toggle("sun", !!F.eau.run || (!F.eau.why && !x?.target_reached && sun >= 500 && soc > floor));
+    /* Fenêtre ouverte : refaite seulement quand le forçage commence, change ou finit */
+    if (this._kind === "fbat" || this._kind === "feau") {
+      const k = this._kind.slice(1);
+      if (this._runKey(k) !== this._shown) this._drawForce(k);
+      else this._sum(k);
     }
   }
-  _open(tag, config, title) {
-    const pop = this.shadowRoot.getElementById("pop");
-    pop.innerHTML = `<div class="overlay" data-act="close"></div>
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="${eEsc(title)}">
-        <div class="dh"><span>${eEsc(title)}</span><button class="icon" data-act="close" aria-label="${eEsc(this._t.close)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
-        <div class="dbody"></div></div>`;
-    const body = pop.querySelector(".dbody");
-    this._popCard = null;
-    if (customElements.get(tag)) {
+  _runKey(k) {
+    const r = this._f[k].run;
+    return r ? JSON.stringify(r) : "";
+  }
+  _drawForce(k) {
+    this._shown = this._runKey(k);
+    this.$("pop").querySelector(".db").innerHTML = this._forceBody(k);
+    this._sum(k);
+  }
+  _hm(v) {
+    const d = new Date(v);
+    if (isNaN(d)) return "—";
+    const h = d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? h : `${h} (${d.toLocaleDateString(LOC, { weekday: "long" })})`;
+  }
+  _at(f) {
+    if (f.begin === "now") return Date.now();
+    if (f.begin === "cheap") return this._cheap() ?? Date.now();
+    if (typeof f.begin === "number") return Math.max(f.begin, Date.now());
+    const [h, m] = f.begin.split(":").map(Number);
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    if (d < new Date()) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  _power(f) {
+    return f.top === null ? null : f.adj ? Math.min(f.top, Math.max(this._pmin(f), f.p ?? f.top)) : f.top;
+  }
+  _pmin(f) {
+    return Math.max(FORCE_MIN_W, Math.ceil((f.top * 0.05) / 50) * 50);
+  }
+  _forceBody(k) {
+    const t = this._t.f;
+    const T = t[k];
+    const f = this._f[k];
+    const F = FORCE[k];
+    const u = F.u;
+    const last = this._a.forcing_last?.[F.kind];
+    const foot = `${last && t.reasons[last.reason] ? `<div class="sm mut" style="margin-top:12px">${esc(t.last(this._when(last.at), t.reasons[last.reason]))}</div>` : ""}${k === "bat" ? this._fullLines() : ""}`;
+    if (f.run) {
+      const goal = `${nf(f.run.target)} ${u}`;
+      const text = !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? t.held(T.noun, goal) : t.active(T.noun, goal);
+      return `<div class="txt"><div>${esc(text)}${f.run.power_w ? esc(t.withW(W(f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? t.stop : this._t.cancel}</button>${foot}</div>`;
+    }
+    const cheap = this._cheap();
+    if (f.begin === "cheap" && !cheap) f.begin = "now";
+    const d = new Date(this._at(f));
+    const hh = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const b = (v, l, on) => `<button role="radio" aria-checked="${on}" data-begin="${v}" data-k="${k}">${l}</button>`;
+    const heaters = this._a.heaters || [];
+    return `<div class="txt">${k === "eau" && heaters.length > 1 ? `<div class="h" style="margin-top:0">${t.which}</div><div class="pick" role="radiogroup" aria-label="${t.which}">${heaters.map((h) => `<button role="radio" aria-checked="${h.device_id === f.dev}" data-heater="${esc(h.device_id)}" data-k="eau">${esc(h.name)}</button>`).join("")}</div>` : ""}<div class="row"><span>${T.current}</span><span class="val">${f.now === null ? "—" : `${nf(f.now)} ${u}`}</span></div>${k === "eau" ? `<div class="row"><span>${t.surplus}</span><span class="val">${W(this._sun ?? null)}</span></div>` : ""}
+<div class="h">${t.start}</div><div class="pick" role="radiogroup" aria-label="${t.start}">${b("now", t.now, f.begin === "now")}${cheap ? b("cheap", t.cheap, f.begin === "cheap") : ""}${b("60", t.inH(1), false)}${b("120", t.inH(2), false)}<input type="time" data-time data-k="${k}" aria-label="${t.startTime}" value="${f.begin === "now" ? "" : hh}"></div>
+<div class="h">${T.what}</div><div class="pick" role="radiogroup" aria-label="${T.what}">${F.picks.filter((n) => n <= f.hi).map((n) => `<button role="radio" aria-checked="${n === f.v}" data-lev="${n}" data-k="${k}" ${f.now !== null && f.now >= n ? "disabled" : ""}>${n} ${u}</button>`).join("")}</div>
+<div class="sl"><input type="range" data-rl data-k="${k}" min="${F.lo}" max="${f.hi}" step="1" value="${f.v}" aria-label="${T.what}"><b id="o-v"></b></div>
+${f.adj ? `<div class="h">${T.power}</div><div class="sl"><input type="range" data-rp data-k="${k}" min="${this._pmin(f)}" max="${Math.ceil(f.top / 50) * 50}" step="50" value="${this._power(f)}" aria-label="${T.power}"><b id="o-p"></b></div>` : k === "eau" ? `<div class="sm" style="margin-top:8px">${t.fixed(f.top ? W(f.top) : "")}</div>` : ""}
+<div class="sm" id="o-s" aria-live="polite" style="margin-top:8px"></div><div class="sm err" id="o-e" role="alert"></div>
+<button class="go" id="o-g" data-force="go" data-k="${k}">${T.title}</button>${foot}</div>`;
+  }
+  _when(v) {
+    const d = new Date(v);
+    return !v || isNaN(d) ? "" : d.toLocaleString(LOC, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+  /* Dernière charge complète de chaque batterie, et charge d'entretien (automatique, reportée…) */
+  _fullLines() {
+    const t = this._t.f;
+    const rows = this._fullIds.map((id) => {
+      const a = this._s(id)?.attributes || {};
+      const n = this._n(id);
+      const last = a.last_full_charge ? new Date(a.last_full_charge) : null;
+      const say = a.calibrating ? t.calibrating : n === null ? t.fullUnknown : a.estimated || !last || isNaN(last) ? t.fullNo(nf(Math.floor(n))) : t.fullOn(last.toLocaleDateString(LOC, { day: "2-digit", month: "2-digit" }), nf(Math.floor(n)));
+      return `<div class="row sm"><span>${this._fullIds.length > 1 ? esc(this._name(a.device_id)) : t.full}</span><span class="val">${esc(say)}</span></div>`;
+    }).join("");
+    const care = this._s(this._see.full_charge);
+    const opts = (care?.attributes?.options || []).filter((o) => o === care.state || !["now", "scheduled"].includes(o));
+    const label = (o) => this._hass.formatEntityState?.(care, o) || o;
+    if (!rows && !opts.length) return "";
+    return `<div class="h">${t.full}</div>${rows}${opts.length ? `<label class="sm">${t.care}<select data-care>${opts.map((o) => `<option value="${esc(o)}" ${o === care.state ? "selected" : ""}>${esc(label(o))}</option>`).join("")}</select></label>` : ""}`;
+  }
+  _sum(k) {
+    if (!this.$("o-s")) return;
+    const t = this._t.f;
+    const f = this._f[k];
+    const a = this._a;
+    const p = this._power(f);
+    const at = this._at(f);
+    this.$("o-v").textContent = `${f.v} ${FORCE[k].u}`;
+    if (this.$("o-p")) this.$("o-p").textContent = W(p);
+    const out = [];
+    const done = f.now !== null && f.now >= f.v;
+    const start = f.begin === "now" ? t.go : t.goAt(this._hm(at));
+    let end = at;
+    if (f.why) out.push(f.why);
+    else if (done) out.push(t[k].already(nf(f.now)));
+    else if (k === "bat") {
+      const per = num(a.full_charge_kwh_per_point);
+      if (per) {
+        const kwh = (f.v - f.now) * per;
+        end = at + (kwh / (p / 1000)) * 3600000;
+        let cost = 0;
+        for (let x = at; x < end; x += 900000) cost += ((this._price(x) ?? NaN) * p * Math.min(900000, end - x)) / 3.6e9;
+        out.push(t.batSum(start, this._hm(end), nf(kwh, 1), isNaN(cost) ? "" : nf(cost, 2)));
+      } else out.push(t.batSum0(start, f.v));
+    } else {
+      const c = this._price(at);
+      out.push(t.eauSum(start, f.v, c === null || p === null ? "" : nf((c * p) / 1000, 2)));
+      if (f.adj && p < f.top) out.push(t.about);
+    }
+    if (!f.why && !done) {
+      const list = this._tariff()?.attributes?.previsions || [];
+      const sunny = k === "eau" && f.begin === "now" && this._sun >= p;
+      if (this._hasCheap() && !sunny && list.some((x) => !x.heures_creuses && Date.parse(x.debut) < Math.max(end, at + 1) && at < Date.parse(x.fin))) out.push(t.dear);
+      const other = this._f[k === "bat" ? "eau" : "bat"].run;
+      const lim = num(a.import_limit);
+      if (lim && p + (other ? other.power_w || 2000 : 0) + (f.begin === "now" ? this._hw || 0 : 0) > lim) out.push(t.limit);
+    }
+    this.$("o-s").innerHTML = out.map((x) => `<div>${esc(x)}</div>`).join("");
+    this.$("o-g").disabled = !!f.why || done || this._sending;
+  }
+  _slide(e) {
+    const el = e.target;
+    const f = this._f[el.dataset?.k];
+    if (!f) return;
+    if (el.dataset.rl !== undefined) {
+      f.v = Number(el.value);
+      this.$("pop").querySelectorAll("[data-lev]").forEach((b) => b.setAttribute("aria-checked", String(Number(b.dataset.lev) === f.v)));
+    } else if (el.dataset.rp !== undefined) f.p = Number(el.value);
+    else if (el.dataset.time !== undefined && el.value) {
+      f.begin = el.value;
+      this.$("pop").querySelectorAll("[data-begin]").forEach((b) => b.setAttribute("aria-checked", "false"));
+    }
+    this._sum(el.dataset.k);
+  }
+  _forceClick(b) {
+    const k = b.dataset.k;
+    const f = this._f[k];
+    if (b.dataset.force) return void this._sendForce(k, b);
+    if (b.dataset.heater) {
+      f.dev = b.dataset.heater;
+      f.p = null;
+      this._force(this._a, this._s(this._see.auto_control)?.state === "on");
+    } else if (b.dataset.lev) f.v = Number(b.dataset.lev);
+    else f.begin = /^\d+$/.test(b.dataset.begin) ? Date.now() + Number(b.dataset.begin) * 60000 : b.dataset.begin;
+    const [name, val] = ["heater", "lev", "begin"].map((n) => [n, b.dataset[n]]).find((x) => x[1] !== undefined);
+    this._drawForce(k);
+    [...this.$("pop").querySelectorAll(`[data-${name}]`)].find((x) => x.dataset[name] === val)?.focus();
+  }
+  async _sendForce(k, b) {
+    const f = this._f[k];
+    if (this._sending) return;
+    this._sending = b.disabled = true;
+    try {
+      if (b.dataset.force === "stop") await this._call(SEE, "cancel_forcing", { what: [FORCE[k].kind] });
+      else {
+        const data = k === "bat" ? { target_soc: f.v } : { temperature: f.v, device_id: f.dev };
+        if (f.begin !== "now") data.at = new Date(this._at(f)).toISOString();
+        const p = this._power(f);
+        if (f.adj && p < f.top) data.power_w = p;
+        await this._call(SEE, k === "bat" ? "force_charge" : "force_heating", data);
+        f.begin = "now";
+      }
+      this._close();
+    } catch (e) {
+      const box = this.$("o-e");
+      if (box) box.textContent = e?.message || String(e);
+      b.disabled = false;
+    } finally {
+      this._sending = false;
+    }
+  }
+
+  /* ------------------------------------------------------------ alertes */
+  _alerts(a) {
+    const t = this._t.al;
+    const out = [];
+    const pw = this._s(this._see.power_alert);
+    if (!this._see.night_plan) out.push(this._t.noSee);
+    if (pw?.state === "on") out.push(t.power(nf(num(pw.attributes.subscribed_kva) ?? 0)));
+    if (a.battery_ok === false) out.push(t.batteries);
+    else for (const u of this._units) {
+      const l = this._n(u.electric_level);
+      const m = this._n(u.min_soc);
+      if (l === null) out.push(t.unit(u.name));
+      else if (m !== null && l < m) out.push(t.low(u.name, nf(l), nf(m)) + (a.battery_control === false ? "" : this._hasCheap() ? t.lowPlan : t.lowSun));
+    }
+    if (a.tariff_ok === false) out.push(t.tariff);
+    for (const r of a.routers || []) if (r.online === false) out.push(t.router(r.name));
+    this._html("al", out.map((x) => `<div class="al"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${esc(x)}</span></div>`).join(""));
+  }
+
+  /* ------------------------------------------------------------ flux : tout passe par la maison */
+  _flows() {
+    const t = this._t;
+    const sum = (ids) => {
+      const v = (ids || []).map((id) => this._p(id)).filter((x) => x !== null);
+      return v.length ? v.reduce((x, y) => x + y, 0) : null;
+    };
+    const s = sum(this._src?.solarW);
+    /* Sans puissance dans le tableau Énergie : celle du tableau électrique lue par SEE */
+    const g = sum(this._src?.gridW) ?? this._p(this._see.board_power);
+    const b = this._p(this._zen.battery_power);
+    this._bw = b;
+    const house = g === null ? null : Math.max(0, (s || 0) + g - (b || 0));
+    /* Chaque ligne relie la maison ; les points repartent dans l'autre sens en charge et en revente */
+    for (const [k, v, x, y, deg] of [["s", s, 150, 92, 90], ["r", g, 91, 152, 0], ["b", b === null ? null : -b, 150, 212, -90]]) {
+      const show = Math.abs(v || 0) >= 10 && !(k === "s" && v < 0);
+      this._flow(k, show ? v : 0, k === "s" ? COL.solar : k === "r" ? COL.grid : COL.battery);
+      this.$(`a-${k}`).style.display = show ? "" : "none";
+      this.$(`a-${k}`).setAttribute("transform", `translate(${x} ${y}) rotate(${v < 0 ? deg + 180 : deg})`);
+    }
+    this._sw = s;
+    this._hw = house;
+    this._devices();
+    this.$("w-s").textContent = W(s === null ? null : Math.max(0, s));
+    this.$("w-r").textContent = W(g === null ? null : Math.abs(g));
+    this.$("w-b").textContent = W(b === null ? null : Math.abs(b));
+    this.$("w-m").textContent = W(house);
+    this.$("l-r").textContent = g !== null && g <= -10 ? t.toGrid : t.grid;
+    const way = b === null ? "" : b >= 5 ? t.charging : b <= -5 ? t.discharging : t.idle;
+    this.$("l-b").textContent = way;
+    this.$("flx").setAttribute("aria-label", `${t.solar} ${W(s)}, ${t.grid} ${W(g)}, ${t.battery} ${W(b === null ? null : Math.abs(b))} ${way}, ${t.house} ${W(house)}`);
+  }
+  /* ------------------------------------------------------------ points qui avancent sur les traits
+     Plus la puissance est forte, plus ils sont nombreux, rapides et (un peu) gros ; maximum à 3000 W */
+  _flow(k, v, color) {
+    const path = this.$(`f-${k}`);
+    path.classList.toggle("off", !v);
+    const f = (this._fl[k] ??= { d: 0, k: 0, els: [] });
+    if (f.path !== path) Object.assign(f, { path, len: 0 });
+    f.color = color;
+    f.dir = v < 0 ? -1 : 1;
+    f.to = v ? Math.sqrt(Math.min(1, Math.abs(v) / 3000)) : 0;
+    if (!f.k) f.k = f.to;
+  }
+  _animate() {
+    cancelAnimationFrame(this._raf);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let last = 0;
+    const step = (t) => {
+      this._raf = requestAnimationFrame(step);
+      if (t - last < 30) return;
+      this._dots(Math.min(0.1, (t - last) / 1000));
+      last = t;
+    };
+    this._raf = requestAnimationFrame(step);
+  }
+  _dots(dt) {
+    const box = this._built && this.$("dots");
+    if (!box) return;
+    const seen = this.$("flx").getBoundingClientRect();
+    if (seen.bottom < 0 || seen.top > innerHeight) return;
+    for (const [k, f] of Object.entries(this._fl)) {
+      if (!f.path.isConnected || !f.to) {
+        f.els.splice(0).forEach((e) => e.remove());
+        if (!f.path.isConnected) delete this._fl[k];
+        f.k = 0;
+        continue;
+      }
+      if (!f.len) {
+        f.len = f.path.getTotalLength();
+        if (!f.len) continue;
+        /* Positions relevées une seule fois : le tracé ne bouge pas */
+        f.pts = Array.from({ length: 101 }, (_, i) => f.path.getPointAtLength((f.len * i) / 100));
+      }
+      f.k += (f.to - f.k) * Math.min(1, dt * 2);
+      const n = Math.max(1, Math.round((f.len / 50) * (1 + 3 * f.to)));
+      const gap = f.len / n;
+      f.d = (((f.d + f.dir * (9 + 55 * f.k) * dt) % gap) + gap) % gap;
+      while (f.els.length > n) f.els.pop().remove();
+      while (f.els.length < n) f.els.push(box.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "circle")));
+      f.els.forEach((e, i) => {
+        const at = f.d + i * gap;
+        const p = f.pts[Math.round((at / f.len) * 100)];
+        e.setAttribute("cx", p.x.toFixed(1));
+        e.setAttribute("cy", p.y.toFixed(1));
+        /* Le point naît et disparaît en douceur au bord des bulles */
+        e.setAttribute("r", ((2.4 + 1.8 * f.k) * Math.min(1, at / 5, (f.len - at) / 5)).toFixed(2));
+        e.setAttribute("fill", f.color);
+      });
+    }
+  }
+  /* ------------------------------------------------------------ gros consommateurs, à droite de la maison
+     Gardés par SEE (les mêmes sur tous les écrans), sauf s'ils sont écrits dans la configuration de la carte */
+  _label(id) {
+    return (this._src?.devs || []).find((x) => x.id === id)?.name || this._s(id)?.attributes?.friendly_name || id;
+  }
+  _devList() {
+    const own = this._config?.devices;
+    const ids = Array.isArray(own) && own.length ? own : this._devs ?? this._a.card_devices ?? [];
+    return ids.map((d) => (typeof d === "string" ? { id: d } : { id: d.entity, name: d.name })).filter((d) => d.id).slice(0, MAX_DEV).map((d) => ({ id: d.id, name: d.name || this._label(d.id) }));
+  }
+  _devices() {
+    const saved = this._a.card_devices;
+    if (this._devs && saved && saved.join() === this._devs.join()) this._devs = null;
+    const D = this._devList();
+    const ys = [[], [152], [100, 204], [58, 146, 234], [32, 106, 180, 254]][D.length];
+    const short = (n) => (n.length > 16 ? `${n.slice(0, 15)}…` : n);
+    this._html("dev", D.length ? D.map((d, i) => {
+      const y = ys[i];
+      const a = (Math.atan2(2 * (y - 152), 76) * 180) / Math.PI;
+      return `<path id="f-d${i}" class="fl" d="M184 152 C225 152 222 ${y} 263 ${y}" fill="none" stroke="var(--secondary-text-color)"/><g class="arr"><path id="g-${i}" d="M-5 -5 L6 0 L-5 5 Z" fill="var(--secondary-text-color)" transform="translate(223.5 ${(152 + y) / 2}) rotate(${a.toFixed(0)})"/></g><circle cx="286" cy="${y}" r="23" fill="var(--card-background-color,#fff)" stroke="var(--secondary-text-color)" stroke-width="2"/><text id="d-${i}" x="286" y="${y + 4}" text-anchor="middle" style="font-size:12px;font-weight:500"></text><text class="s" x="286" y="${y + 36}" text-anchor="middle" style="font-size:11px">${esc(short(d.name))}</text>`;
+    }).join("") : `<g data-pop="conso" style="cursor:pointer"><circle cx="286" cy="152" r="23" fill="transparent" stroke="var(--secondary-text-color)" stroke-width="1.5" stroke-dasharray="4 4"/><text class="s" x="286" y="159" text-anchor="middle" style="font-size:20px">+</text><text class="s" x="286" y="190" text-anchor="middle" style="font-size:11px">${this._t.devs}</text></g>`);
+    D.forEach((d, i) => {
+      const p = this._p(d.id);
+      this.$(`d-${i}`).textContent = W(p);
+      this.$(`g-${i}`).style.display = p >= 10 ? "" : "none";
+      this._flow(`d${i}`, p >= 10 ? p : 0, "var(--secondary-text-color)");
+    });
+  }
+  _devBody() {
+    const t = this._t.dev;
+    const D = this._devList();
+    const row = (d, on, dis) => `<button class="ck" role="checkbox" aria-checked="${on}" data-dev="${esc(d.id)}" ${dis ? "disabled" : ""}><ha-icon icon="mdi:checkbox-${on ? "marked" : "blank"}-outline"></ha-icon><span>${esc(d.name)}</span><b>${W(this._p(d.id))}</b></button>`;
+    if (this._config?.devices?.length) return `<div class="txt"><div>${t.fixed}</div>${D.map((d) => row(d, true, true)).join("")}</div>`;
+    const list = [...(this._src?.devs || [])];
+    for (const d of D) if (!list.some((x) => x.id === d.id)) list.push(d);
+    list.sort((x, y) => (this._p(y.id) || 0) - (this._p(x.id) || 0));
+    const full = D.length >= MAX_DEV;
+    const others = Object.values(this._hass.states).filter((s) => s.entity_id.startsWith("sensor.") && s.attributes.device_class === "power" && !list.some((x) => x.id === s.entity_id)).map((s) => [s.entity_id, s.attributes.friendly_name || s.entity_id]).sort((x, y) => x[1].localeCompare(y[1], LOC));
+    return `<div class="txt"><div>${t.pick(MAX_DEV)}</div>${list.map((d) => {
+      const on = D.some((x) => x.id === d.id);
+      return row(d, on, full && !on);
+    }).join("")}
+<div class="h">${t.other}</div><select data-other aria-label="${t.other}" ${full ? "disabled" : ""}><option value="">${full ? t.full(MAX_DEV) : t.choose}</option>${others.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("")}</select><div class="sm err" id="o-e" role="alert"></div></div>`;
+  }
+  async _pickDev(id) {
+    if (this._config?.devices?.length) return;
+    const ids = this._devList().map((d) => d.id);
+    this._devs = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id].slice(0, MAX_DEV);
+    const redraw = () => {
+      this._watch();
+      this._update();
+      const body = this._kind === "conso" && this.$("pop").querySelector(".db");
+      if (body) body.innerHTML = this._devBody();
+      return body;
+    };
+    const body = redraw();
+    if (body) [...body.querySelectorAll("[data-dev]")].find((x) => x.dataset.dev === id)?.focus();
+    try {
+      await this._call(SEE, "set_card_devices", { devices: this._devs });
+    } catch (e) {
+      this._devs = null;
+      redraw();
+      const box = this.$("o-e");
+      if (box) box.textContent = e?.message || String(e);
+    }
+  }
+
+  /* ------------------------------------------------------------ stockage : niveaux et puissances voulus */
+  _field(k) {
+    const id = this._see[FIELDS[k]];
+    return { id, ok: this._ok(id), v: this._draft[k] !== undefined ? this._draft[k] : this._n(id), top: num(this._s(id)?.attributes?.max) };
+  }
+  _pairs() {
+    const t = this._t;
+    const on = this._s(this._see.reserve)?.state === "on";
+    const f = Object.fromEntries(Object.keys(FIELDS).map((k) => [k, this._field(k)]));
+    const min = this._minSoc ?? 5;
+    const pairs = [["l", t.level, min, 100, "%"], ["c", t.cPower, 0, f.cx.top ?? 2400, "W"], ["d", t.dPower, 0, f.dx.top ?? 2400, "W"]].map(([k, name, lo, hi, u]) => {
+      const n = f[`${k}n`];
+      const x = f[`${k}x`];
+      const a = k === "l" && !on ? min : n.v;
+      /* Sans maximum réglable, ou sans minimum réglable : rien à comparer */
+      const ko = (n.ok || k === "l") && (a === null || a < lo) ? true : x.ok && (x.v === null || x.v > hi || x.v <= 0 || (n.ok && !(a < x.v || (k === "l" && x.v === 100))));
+      return { k, name, lo, hi, u, ko };
+    });
+    return { on, f, min, pairs };
+  }
+  _settings() {
+    const t = this._t;
+    const st = this._a.storage || {};
+    const { on, f, min, pairs } = this._pairs();
+    const act = this.shadowRoot.activeElement;
+    for (const k of Object.keys(FIELDS)) {
+      const el = this.$(k);
+      const own = k === "ln" && !on;
+      el.disabled = own || !f[k].ok;
+      if (f[k].top !== null) el.max = f[k].top;
+      if (el !== act) el.value = (own ? min : f[k].v) ?? "";
+    }
+    const sw = this.$("rsv");
+    sw.setAttribute("aria-checked", String(on));
+    sw.disabled = !this._ok(this._see.reserve);
+    this.$("rm").textContent = on ? t.yes : t.no;
+    let err = "";
+    for (const p of pairs) {
+      this.$(`${p.k}n`).classList.toggle("bad", p.ko);
+      this.$(`${p.k}x`).classList.toggle("bad", p.ko);
+      if (p.ko) err ||= t.order(p.name, nf(p.lo), nf(p.hi), p.u);
+    }
+    const ln = on ? f.ln.v ?? min : min;
+    const lx = f.lx.v ?? 100;
+    const y = (p) => 78 - Math.max(0, Math.min(100, p ?? 0)) * 0.66;
+    for (const [l, tx, v] of [["mn", "tn", ln], ["mx", "tx", lx]]) {
+      this.$(l).setAttribute("y1", y(v));
+      this.$(l).setAttribute("y2", y(v));
+      this.$(tx).setAttribute("y", y(v) + 4);
+    }
+    const b = this._bw;
+    this.$("rt").textContent = b == null ? t.batUnknown : b >= 5 ? t.batCharge(W(b)) : b <= -5 ? t.batDischarge(W(-b)) : t.batIdle;
+    this.$("ser").textContent = err || this._srvErr || "";
+    const until = this._hm(st.level_max_until);
+    const out = [on ? (this._hasCheap() ? t.resOn : t.resOnBase)(nf(ln)) : t.resOff(nf(min))];
+    if (f.lx.ok) out.push(lx >= 100 || !st.level_max_until ? t.capOff : (st.level_reached ? t.capReached : t.capOn)(nf(lx), until));
+    if (on) out.push({ on: st.contract_limit ? t.guardOn(W(st.contract_limit), this._hasCheap()) : "", user: t.guardUser, unavailable: t.guardNone }[st.contract_guard] || "");
+    if (!f.lx.ok && this._a.ceilings_available === false) out.push(t.needCeil);
+    else if (st.power_min_available === false) out.push(t.needZen);
+    this.$("sum").innerHTML = out.filter(Boolean).map((x) => `<div>${esc(x)}</div>`).join("");
+  }
+  /* Une case quittée est envoyée à SEE si elle est cohérente ; en cas de refus, l'ancienne valeur revient */
+  async _save(k) {
+    const { id, v } = this._field(k);
+    if (this._draft[k] === undefined || !id) return;
+    if (this._pairs().pairs.find((p) => p.k === k[0]).ko) return;
+    const mates = [k, k[0] + (k[1] === "n" ? "x" : "n")].filter((m) => this._draft[m] !== undefined);
+    /* Les deux cases d'une ligne changées ensemble : d'abord celle qui agrandit l'intervalle */
+    mates.sort((m) => ((m[1] === "x" ? this._draft[m] > this._n(this._see[FIELDS[m]]) : this._draft[m] < this._n(this._see[FIELDS[m]])) ? -1 : 1));
+    this._srvErr = "";
+    try {
+      for (const m of mates) await this._call("number", "set_value", { entity_id: this._see[FIELDS[m]], value: m === k ? v : this._draft[m] });
+    } catch (e) {
+      this._srvErr = e?.message || String(e);
+    }
+    for (const m of mates) delete this._draft[m];
+    this._settings();
+  }
+
+  /* ------------------------------------------------------------ énergie de la journée, par demi-heure */
+  _chart() {
+    const t = this._t;
+    const D = this._slots;
+    const tot = D.map((d) => (d ? d.solar + d.battery + d.grid : 0));
+    const top = Math.max(0.1, ...tot);
+    const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5].find((x) => top / x <= 4) || 10;
+    const max = Math.ceil(top / step) * step;
+    const w = 282 / 48;
+    const y = (v) => 160 - (v / max) * 140;
+    let s = '<text class="s" x="4" y="12" style="font-size:11px">kWh</text>';
+    for (let v = 0; v <= max + 1e-9; v += step) s += `<line x1="34" x2="316" y1="${y(v)}" y2="${y(v)}" stroke="var(--divider-color)"/><text class="s" x="30" y="${y(v) + 4}" text-anchor="end" style="font-size:11px">${nf(v, step < 0.1 || step === 0.25 ? 2 : step < 1 ? 1 : 0)}</text>`;
+    [0, 6, 12, 18, 24].forEach((h) => (s += `<text class="s" x="${34 + h * 2 * w}" y="178" text-anchor="${h === 24 ? "end" : "middle"}" style="font-size:11px">${h} h</text>`));
+    D.forEach((d, i) => {
+      if (!d) return;
+      let v0 = 0;
+      s += `<g data-k="${i}" style="cursor:pointer">`;
+      for (const k of ["grid", "battery", "solar"]) {
+        const h = y(v0) - y(v0 + d[k]);
+        if (h > 0.2) s += `<rect x="${(34 + i * w + 0.6).toFixed(2)}" y="${y(v0 + d[k]).toFixed(1)}" width="${(w - 1.2).toFixed(2)}" height="${h.toFixed(1)}" fill="${COL[k]}"/>`;
+        v0 += d[k];
+      }
+      s += `<rect x="${(34 + i * w).toFixed(2)}" y="16" width="${w.toFixed(2)}" height="144" fill="transparent"/></g>`;
+    });
+    const ch = this.$("ch");
+    ch.innerHTML = s;
+    const sumK = (k) => D.reduce((x, d) => x + (d ? d[k] : 0), 0);
+    this.$("tot").textContent = `${nf(tot.reduce((x, v) => x + v, 0), 1)} kWh`;
+    this.$("ro").textContent = D.some(Boolean) ? t.daySum(...["solar", "battery", "grid"].map((k) => nf(sumK(k), 1))) : t.dayNone;
+    const hm = (k) => (this._lang === "fr" ? `${Math.floor(k / 2)} h ${k % 2 ? "30" : "00"}` : `${Math.floor(k / 2)}:${k % 2 ? "30" : "00"}`);
+    ch.querySelectorAll("[data-k]").forEach((g) => {
+      const read = () => {
+        const k = Number(g.dataset.k);
+        const d = D[k];
+        this.$("ro").textContent = t.slot(hm(k), hm(k + 1), ...[tot[k], d.solar, d.battery, d.grid].map((v) => nf(v, 2)));
+      };
+      g.addEventListener("click", read);
+      g.addEventListener("pointerenter", read);
+    });
+  }
+
+  /* ------------------------------------------------------------ actions */
+  _click(e) {
+    const b = e.composedPath().find((n) => n instanceof Element && n.matches?.("button,.ov,[data-pop]"));
+    if (!b || b.disabled || !this.shadowRoot.contains(b)) return;
+    if (b.dataset.close !== undefined) return this._close();
+    if (b.dataset.dev) return void this._pickDev(b.dataset.dev);
+    if (b.dataset.k && !b.dataset.pop) return this._forceClick(b);
+    if (b.dataset.pop) return this._open(b.dataset.pop, b.dataset.id, b);
+    const flip = (id) => this._call("switch", this._s(id)?.state === "on" ? "turn_off" : "turn_on", { entity_id: id }).catch(() => {});
+    if (b.id === "rsv") return void flip(this._see.reserve);
+    if (b.id === "cn0") return void (this.$("conf").hidden = true);
+    if (b.id === "cy") {
+      this.$("conf").hidden = true;
+      return void flip(this._ask);
+    }
+    const id = b.id === "auto" ? this._see.auto_control : b.id === "bat" ? this._see.battery_control : b.dataset.sw;
+    if (!id) return;
+    const t = this._t;
+    const label = b.id === "auto" ? t.auto : b.id === "bat" ? t.batCtl : b.dataset.l || "";
+    this._ask = id;
+    this.$("conft").textContent = (this._s(id)?.state === "on" ? t.turnOff : t.turnOn)(label);
+    this.$("conf").hidden = false;
+    this.$("cy").focus();
+  }
+  _open(kind, id, from) {
+    this._close();
+    const t = this._t;
+    this._from = from;
+    this._kind = kind;
+    const router = this._routers.find((r) => r.id === id);
+    const title = { plan: t.plan, conseil: t.advice, batterie: t.battery, routeur: router?.name || t.router, fbat: t.f.bat.title, feau: t.f.eau.title, conso: t.dev.title }[kind];
+    this.$("pop").innerHTML = `<div class="ov" data-close></div><div class="dg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dh"><button data-close>${t.back}</button><span>${esc(title)}</span></div><div class="db"></div><div class="df"><button data-close>${t.back}</button></div></div>`;
+    const body = this.$("pop").querySelector(".db");
+    if (kind === "conseil") body.innerHTML = this._advice();
+    else if (kind === "conso") body.innerHTML = this._devBody();
+    else if (kind === "fbat" || kind === "feau") this._drawForce(kind.slice(1));
+    else {
+      const [tag, conf] = {
+        plan: ["chef-orchestre-card", { show_chart: true, show_modes: true, show_settings: true }],
+        batterie: ["zendure-solarflow-card", { device_id: this._main, show_history: true, show_flow: true }],
+        /* La carte du routeur se configure par son sélecteur de mode (entity), pas par l'appareil */
+        routeur: ["f1atb-routeur-card", { entity: router?.operating_mode, show_tiles: true, show_controls: true, show_planning: true }],
+      }[kind];
       try {
+        if (!customElements.get(tag)) throw new Error(t.notLoaded);
         const el = document.createElement(tag);
-        el.setConfig(config);
+        el.setConfig({ type: `custom:${tag}`, ...conf });
         el.hass = this._hass;
         body.appendChild(el);
-        this._popCard = el;
+        this._pop = el;
       } catch (e) {
-        body.innerHTML = `<div class="msg warn"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${eEsc(e?.message || this._t.notLoaded)}</span></div>`;
+        body.innerHTML = `<div class="txt">${esc(e?.message || t.notLoaded)}</div>`;
       }
-    } else {
-      body.innerHTML = `<div class="msg warn"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${eEsc(this._t.notLoaded)}</span></div>`;
     }
-    this._onKey = (e) => e.key === "Escape" && this._close();
-    window.addEventListener("keydown", this._onKey);
-    pop.querySelector(".dialog button")?.focus();
-  }
-  _pick(ents, option) {
-    if (ents.chef.full_charge) this._hass.callService("select", "select_option", { entity_id: ents.chef.full_charge, option });
-    this._close();
-  }
-  _menu(ents) {
-    const pop = this.shadowRoot.getElementById("pop");
-    const f = this._t.full;
-    const current = this._state(ents.chef.full_charge)?.state || "auto";
-    pop.innerHTML = `<div class="overlay" data-act="close"></div>
-      <div class="dialog sheet" role="dialog" aria-modal="true" aria-label="${eEsc(f.title)}">
-        <div class="dh"><span>${eEsc(f.title)}</span><button class="icon" data-act="close" aria-label="${eEsc(this._t.close)}"><ha-icon icon="mdi:close"></ha-icon></button></div>
-        <div class="dbody opts" role="radiogroup">${f.options
-          .map(([k, label, desc]) => `<button class="opt ${k === current ? "sel" : ""}" role="radio" aria-checked="${k === current}" data-act="pick" data-key="${k}"><span class="radio"></span><span><b>${eEsc(label)}</b><span class="muted small">${eEsc(desc)}</span></span></button>`)
-          .join("")}</div>
-      </div>`;
-    this._onKey = (e) => e.key === "Escape" && this._close();
-    window.addEventListener("keydown", this._onKey);
-  }
-  /* v1.4.12 : date, puissance et estimation avant de valider une charge complète */
-  _fullForm(plan, option) {
-    const f = this._t.full;
-    const a = plan?.attributes || {};
-    const top = eNum(a.full_charge_power_max);
-    const power = eNum(a.full_charge_power) ?? top;
-    const at = option === "scheduled" ? eLocalInput(a.full_charge_at ? new Date(a.full_charge_at) : eNextCheap(a.hourly_plan)) : "";
-    const body = this.shadowRoot.getElementById("pop").querySelector(".dbody");
-    body.innerHTML = `<div class="confirm"><b>${eEsc(f.formTitle[option])}</b>
-      ${option === "scheduled" ? `<label class="fld"><span>${eEsc(f.start)}</span><input type="datetime-local" id="fullat" value="${at}" min="${eLocalInput(new Date())}"></label>` : ""}
-      ${top ? `<label class="fld"><span>${eEsc(f.power)} : <b id="fullw"></b></span><input type="range" id="fullpower" min="300" max="${top}" step="50" value="${power}"></label>` : ""}
-      <div id="fullest" aria-live="polite"></div>
-      ${top ? `<p class="muted small">${eEsc(f.powerNote)}</p>` : ""}
-      <div class="btns"><button class="act ghostbtn" data-act="close">${eEsc(f.cancel)}</button><button class="act" id="fullok" data-act="confirm_full" data-key="${option}">${eEsc(f.confirm)}</button></div></div>`;
-    const refresh = () => this._fullEstimate(a, option);
-    body.querySelectorAll("input").forEach((el) => el.addEventListener("input", refresh));
-    refresh();
-  }
-  /* La position la plus haute du curseur vaut toujours le maximum, même s'il n'est pas un multiple de 50 */
-  _fullPower(top) {
-    const el = this.shadowRoot.getElementById("fullpower");
-    if (!el || !top) return null;
-    const v = Number(el.value);
-    return v + 50 > top ? top : v;
-  }
-  _fullEstimate(a, option) {
-    const f = this._t.full;
-    const root = this.shadowRoot;
-    const top = eNum(a.full_charge_power_max);
-    const power = this._fullPower(top);
-    if (power) root.getElementById("fullw").textContent = power >= top ? `${this._w(top)} (${f.powerMax})` : this._w(power);
-    const now = new Date();
-    const at = option === "scheduled" ? new Date(root.getElementById("fullat").value) : now;
-    const ok = !isNaN(at) && at >= new Date(now.getTime() - 60000);
-    root.getElementById("fullok").disabled = !ok;
-    const lines = [];
-    const warn = [];
-    if (!ok) warn.push(f.past);
-    else {
-      const steps = a.hourly_plan || [];
-      // Niveau au départ : celui du plan, sauf si une autre charge complète l'a déjà rempli
-      let kwh = eNum(a.full_charge_now_kwh);
-      const perPoint = eNum(a.full_charge_kwh_per_point);
-      if (option === "scheduled" && perPoint && !["tonight", "now", "scheduled"].includes(a.full_charge_planned)) {
-        const before = steps.filter((s) => new Date(s.start) < at).pop();
-        if (eNum(before?.soc) !== null) kwh = Math.max(0, 100 - before.soc) * perPoint;
-      }
-      const watts = power || 2400;
-      if (kwh !== null && option === "tonight") {
-        const hours = kwh / (watts / 1000);
-        lines.push(f.estimate(this._kwh(kwh), null), f.lasts(`${this._n(hours, 1)} h`));
-        const span = (new Date(a.window_end) - Math.max(new Date(a.window_start), now)) / 3600000;
-        if (span > 0 && hours > span) warn.push(f.tooSlow);
-      } else if (kwh !== null) {
-        const e = eFullEstimate(steps, at, kwh, watts, eNum(a.import_limit));
-        lines.push(f.estimate(this._kwh(kwh), e.cost === null ? null : `${this._n(e.cost, 2)} €`), f.ends(this._day(e.end)));
-        if (e.cost === null) lines.push(f.noPrice);
-        if (e.peak > 0.05) warn.push(f.peak(this._kwh(e.peak)));
-      }
-      if (lines.length) lines.push(f.estimated);
-      const cal = a.full_charge_calibration ? new Date(a.full_charge_calibration) : null;
-      if (option === "scheduled" && cal && at > cal)
-        warn.push(f.afterCal(cal.toLocaleDateString(this._locale, { day: "numeric", month: "long" })));
-    }
-    root.getElementById("fullest").innerHTML = `${lines.length ? `<p class="muted">${eEsc(lines.join(" "))}</p>` : ""}${warn
-      .map((w) => `<p><b class="warn">${eEsc(w)}</b></p>`)
-      .join("")}`;
-  }
-  _sendFull(plan, option) {
-    const data = { when: option };
-    const power = this._fullPower(eNum(plan?.attributes?.full_charge_power_max));
-    if (power) data.power_w = power;
-    if (option === "scheduled") data.at = new Date(this.shadowRoot.getElementById("fullat").value).toISOString();
-    this._hass.callService(CHEF, "full_charge", data);
-    this._close();
+    this._key = (e) => e.key === "Escape" && this._close();
+    window.addEventListener("keydown", this._key);
+    [...this.$("pop").querySelectorAll("button[data-close]")].find((b) => b.offsetParent)?.focus();
   }
   _close() {
-    const pop = this.shadowRoot?.getElementById("pop");
-    if (pop) pop.innerHTML = "";
-    this._popCard = null;
-    if (this._onKey) window.removeEventListener("keydown", this._onKey);
+    if (this._key) window.removeEventListener("keydown", this._key);
+    this._key = this._pop = this._kind = null;
+    if (this._built) this.$("pop").innerHTML = "";
+    this._from?.focus?.();
+    this._from = null;
   }
-  disconnectedCallback() {
-    this._close();
+  _advice() {
+    const t = this._t.adv;
+    const a = this._s(this._see.daily_advice)?.attributes || {};
+    const r = this._s(this._see.monthly_report)?.attributes || {};
+    const rec = Array.isArray(a.received) ? a.received : [];
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const has = a.text && a.date === today;
+    return `<div class="txt"><div class="pan" style="margin-top:0;font-size:14px"><b>${t.today}</b><br>${esc(has ? a.text : t.none)}${has ? `<br><span class="mut sm">${esc(a.sent ? t.sent(this._when(a.sent_at)) : t.unsent)}</span>` : ""}</div>
+<div class="h">${t.received}</div>${rec.length ? rec.map((x) => `<div class="li"><span class="mut sm">${esc(this._when(x.at))}</span><br>${esc(x.text)}</div>`).join("") : `<div class="mut">${t.empty}</div>`}
+<div class="h">${t.report}</div><div>${r.text ? esc(r.text) : `<span class="mut">${t.noReport}</span>`}</div></div>`;
   }
 }
 
-const ENERGY_STYLE = `
-:host{display:block}
-ha-card{display:block;padding:16px;overflow:hidden}
-.head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.title{font-size:1.35rem;font-weight:500;color:var(--primary-text-color)}
-.sub,.muted{color:var(--secondary-text-color)}
-.small{font-size:.85rem}
-button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
-button:disabled{cursor:not-allowed;opacity:.5}
-button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
-.pilot{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px 0 8px;border-radius:22px;
-  background:color-mix(in srgb,var(--secondary-text-color) 14%,transparent);font-weight:500}
-.pilot .knob{width:36px;height:20px;border-radius:10px;background:var(--disabled-color,#9e9e9e);position:relative;flex:none;transition:background .2s}
-.pilot .knob::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s}
-.pilot.on{background:color-mix(in srgb,var(--primary-color) 16%,transparent);color:var(--primary-color)}
-.pilot.on .knob{background:var(--primary-color)}
-.pilot.on .knob::after{left:18px}
-.pilot.off{color:var(--secondary-text-color)}
-section{margin-top:16px;padding-top:14px;border-top:1px solid var(--divider-color,rgba(127,127,127,.2))}
-.sh{display:flex;align-items:center;gap:8px;font-weight:500;margin-bottom:10px;color:var(--primary-text-color)}
-.sh ha-icon{--mdc-icon-size:20px;color:var(--state-icon-color,var(--primary-color))}
-.rows{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
-.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
-.row span{color:var(--secondary-text-color)}
-.row b{font-weight:500;text-align:right}
-.row.sub{margin-top:-4px}
-.row.sub .small{font-size:.82rem;text-align:right}
-b.good{color:var(--success-color,#43a047)} b.bad,b.crit{color:var(--error-color,#db4437)} b.warn{color:var(--warning-color,#ffa000)}
-.big{font-size:1.5rem;font-weight:500}
-.tariff{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-.tariff .big{margin-left:auto}
-.chip{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:14px;font-weight:500;font-size:.9rem}
-.chip.hp{background:color-mix(in srgb,var(--warning-color,#ffa000) 22%,transparent)}
-.chip.hc{background:color-mix(in srgb,var(--success-color,#43a047) 22%,transparent)}
-.chip.ghost{border:1px solid var(--divider-color,rgba(127,127,127,.35))}
-.chip.tempo-bleu{background:color-mix(in srgb,#1e88e5 26%,transparent)}
-.chip.tempo-blanc{background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent)}
-.chip.tempo-rouge{background:color-mix(in srgb,#e53935 28%,transparent)}
-.bat{display:flex;gap:14px;align-items:center}
-.rows.costs{margin-top:10px;font-size:.92em}
-.ring{width:84px;height:84px;flex:none}
-.ring circle{fill:none;stroke-width:8;stroke-linecap:round}
-.ring .track{stroke:color-mix(in srgb,var(--secondary-text-color) 20%,transparent)}
-.ring text{fill:var(--primary-text-color);font-size:15px;font-weight:500}
-.note{display:flex;align-items:center;gap:6px;font-size:.88rem;color:var(--secondary-text-color)}
-.note ha-icon{--mdc-icon-size:18px}
-.note.piloted{color:var(--primary-color)}
-.units{margin-top:10px;display:flex;flex-direction:column;gap:6px}
-.unit{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 10px;border-radius:10px;
-  background:color-mix(in srgb,var(--secondary-text-color) 8%,transparent)}
-.uname{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.usoc{font-weight:500;text-align:right}
-.upow,.ulim{font-size:.85rem;color:var(--secondary-text-color)}
-.ulim{text-align:right}
-.verdict{display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border-radius:15px;font-weight:500;margin-bottom:10px}
-.verdict.good{background:color-mix(in srgb,var(--success-color,#43a047) 20%,transparent);color:var(--success-color,#43a047)}
-.verdict.bad{background:color-mix(in srgb,var(--error-color,#db4437) 18%,transparent);color:var(--error-color,#db4437)}
-.verdict.muted{background:color-mix(in srgb,var(--secondary-text-color) 16%,transparent);color:var(--secondary-text-color)}
-.verdict.info{background:color-mix(in srgb,var(--primary-color) 16%,transparent);color:var(--primary-color)}
-.gauge-head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
-.gauge{position:relative;height:14px;border-radius:7px;background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent);overflow:hidden;margin-bottom:10px}
-.gauge .fill{height:100%;border-radius:7px;background:var(--success-color,#43a047);transition:width .4s}
-.gauge.warn .fill{background:var(--warning-color,#ffa000)}
-.gauge.crit .fill{background:var(--error-color,#db4437)}
-.gauge .tick{position:absolute;top:0;bottom:0;width:2px;background:var(--card-background-color,#fff);opacity:.8}
-.loads{display:flex;flex-direction:column;gap:4px;margin-top:8px}
-.load{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:10px;min-height:32px}
-.load .dot{width:10px;height:10px;border-radius:50%;background:var(--disabled-color,#9e9e9e)}
-.load.run .dot{background:var(--warning-color,#ffa000)}
-b.nominal{font-weight:400;color:var(--secondary-text-color)}
-.lname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msg{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;font-size:.92rem;line-height:1.4}
-.msg ha-icon{flex:none;--mdc-icon-size:20px}
-.msg.warn{background:color-mix(in srgb,var(--warning-color,#ffa000) 14%,transparent)}
-.msg.warn ha-icon{color:var(--warning-color,#ffa000)}
-.link{color:var(--primary-color);text-decoration:underline;padding:0;min-height:0;font-weight:500}
-.act{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin-top:10px;padding:0 12px;border-radius:10px;
-  background:color-mix(in srgb,var(--primary-color) 10%,transparent);color:var(--primary-color);font-weight:500;text-align:left}
-.act span{flex:1}
-.act ha-icon{--mdc-icon-size:20px}
-.foot{margin-top:16px}
-.grow{flex:1}
-.lab{display:inline-flex;align-items:center;gap:6px}
-.ibtn{position:relative;width:20px;height:20px;border-radius:50%;border:1.5px solid currentColor;font:600 12px/1 Georgia,serif;font-style:italic;
-  color:var(--secondary-text-color);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
-.ibtn::after{content:"";position:absolute;inset:-12px}
-.ibtn.open{color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 14%,transparent)}
-.bubble{margin:2px 0 6px;padding:10px 12px;border-radius:10px;font-size:.86rem;line-height:1.45;
-  background:color-mix(in srgb,var(--primary-color) 10%,transparent);color:var(--primary-text-color)}
-.bubble.span2{grid-column:1/-1}
-.mini{position:relative;width:44px;height:26px;border-radius:13px;background:var(--disabled-color,#9e9e9e);padding:0;flex:none;transition:background .2s}
-.mini .knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
-.mini.on{background:var(--primary-color)}
-.mini.on .knob{left:21px}
-.mini::after{content:"";position:absolute;inset:-9px 0}
-.ufull{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin-top:2px}
-.fulllink{display:inline-flex;align-items:center;gap:2px;font-size:.85rem;color:var(--secondary-text-color);padding:6px 0;min-height:32px}
-.fulllink ha-icon{--mdc-icon-size:16px}
-.fulllink.late{color:var(--warning-color,#ffa000);font-weight:500}
-b.warn{color:var(--warning-color,#ffa000)}
-.chip.small{min-height:22px;padding:0 8px;font-size:.78rem;border-radius:11px}
-.lname .chip.small{margin-left:6px}
-.chip.good{background:color-mix(in srgb,var(--success-color,#43a047) 20%,transparent);color:var(--success-color,#43a047)}
-.chip.blue{background:color-mix(in srgb,var(--primary-color) 16%,transparent);color:var(--primary-color)}
-.chip.warn{background:color-mix(in srgb,var(--warning-color,#ffa000) 18%,transparent);color:var(--warning-color,#ffa000)}
-.chip.muted{background:color-mix(in srgb,var(--secondary-text-color) 16%,transparent);color:var(--secondary-text-color)}
-.routers{display:flex;flex-direction:column;gap:8px}
-.ronext{align-items:flex-start;margin:6px 0 2px}
-.ronext ha-icon{flex:none;margin-top:1px}
-.ronext.heat{color:var(--primary-color)}
-.rline{padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--secondary-text-color) 8%,transparent)}
-.rline.offline{opacity:.6}
-.rhead{display:flex;align-items:center;gap:8px}
-.rname{font-weight:500}
-.rbody{display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap}
-.rtemp{font-size:1.15rem;font-weight:500}
-.rpow{color:var(--secondary-text-color)}
-.rbody .open{margin-left:auto;color:var(--primary-color)}
-.opts{display:flex;flex-direction:column;padding:6px 8px 14px}
-.opt{display:flex;gap:12px;align-items:flex-start;text-align:left;padding:12px 10px;border-radius:10px;min-height:44px}
-.opt b{display:block;font-weight:500;margin-bottom:2px}
-.opt .radio{flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;border:2px solid var(--secondary-text-color)}
-.opt.sel{background:color-mix(in srgb,var(--primary-color) 10%,transparent)}
-.opt.sel .radio{border-color:var(--primary-color);box-shadow:inset 0 0 0 3px var(--card-background-color,#fff),inset 0 0 0 10px var(--primary-color)}
-.confirm{padding:8px 10px 14px}
-.confirm p{margin:6px 0 12px}
-.btns{display:flex;gap:10px}
-.btns .act[disabled]{opacity:.45;pointer-events:none}
-.fld{display:block;margin:12px 0}
-.fld span{display:block;margin-bottom:6px}
-.fld input{width:100%;box-sizing:border-box;min-height:44px;font:inherit;color:var(--primary-text-color);accent-color:var(--primary-color)}
-.fld input[type=datetime-local]{padding:8px 10px;border-radius:10px;border:1px solid var(--divider-color,rgba(127,127,127,.4));background:var(--card-background-color,#fff)}
-.btns .act{margin-top:0;justify-content:center;text-align:center}
-.ghostbtn{background:color-mix(in srgb,var(--secondary-text-color) 12%,transparent);color:var(--primary-text-color)}
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:8}
-.dialog{position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 16px));
-  max-height:calc(100vh - 32px);overflow:auto;border-radius:16px;background:var(--card-background-color,#fff);
-  box-shadow:0 10px 40px rgba(0,0,0,.35)}
-.dh{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:6px 6px 6px 18px;
-  font-weight:500;background:var(--card-background-color,#fff);border-bottom:1px solid var(--divider-color,rgba(127,127,127,.2))}
-.icon{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
-.dbody{padding:8px}
-@media (max-width:420px){ha-card{padding:12px}.big{font-size:1.25rem}.ring{width:72px;height:72px}}
-`;
-
-/* ------------------------------------------------------------------ éditeur visuel */
 class ChefOrchestreEnergieCardEditor extends HTMLElement {
   setConfig(config) {
     this._config = { ...config };
@@ -1253,17 +1392,14 @@ class ChefOrchestreEnergieCardEditor extends HTMLElement {
       this._form.computeLabel = (s) => t[s.name] || s.name;
       this._form.addEventListener("value-changed", (ev) => {
         this._config = { ...this._config, ...ev.detail.value };
+        if (!this._config.devices?.length) delete this._config.devices;
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
       });
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    this._form.schema = [
-      ...BLOCKS.map((name) => ({ name, selector: { boolean: {} } })),
-      { name: "gauge_warn", selector: { number: { min: 50, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
-      { name: "gauge_crit", selector: { number: { min: 50, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
-    ];
-    this._form.data = this._config;
+    this._form.schema = [{ name: "devices", selector: { entity: { multiple: true, filter: { domain: "sensor", device_class: "power" } } } }];
+    this._form.data = { devices: (this._config.devices || []).map((d) => (typeof d === "string" ? d : d.entity)) };
   }
 }
 
@@ -1274,7 +1410,7 @@ if (!customElements.get("chef-orchestre-energie-card")) {
   window.customCards.push({
     type: "chef-orchestre-energie-card",
     name: "SEE — Énergie",
-    description: "Tarif, batteries, plan et puissance au tableau / Tariff, batteries, plan and panel power",
+    description: "Prix, flux, énergie du jour, stockage et routeur / Price, flows, energy today, storage and router",
     preview: true,
     documentationURL: "https://github.com/JVmaisGpeur/ha-chef-orchestre-energie",
   });

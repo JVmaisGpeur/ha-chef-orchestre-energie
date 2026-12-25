@@ -74,9 +74,9 @@ def test_reserve_dans_la_bonne_case():
     steps = steps_from(NOW, 48, tempo)
     for st in steps:
         st.price = 0.21 if st.off_peak else 0.25
-    plan = P.compute_plan_with_reserve(steps, P.Battery(12.0, 80, 10, 100, 2400, 2400), P.Settings(), reserve_soc=50)
+    plan = P.compute_plan(steps, P.Battery(12.0, 80, 10, 100, 2400, 2400), P.Settings(reserve_soc=50))
     _info, (d1, d2) = D.days(plan, NOW, "off_peak_end")
-    assert d1["reserve_soc"] == 50 and d1["reserve_from"].startswith("2026-11-26T22:00")
+    assert d1["reserve_soc"] == 50  # la nuit décidée est dans cette case
     assert d2["reserve_soc"] is None
 
 

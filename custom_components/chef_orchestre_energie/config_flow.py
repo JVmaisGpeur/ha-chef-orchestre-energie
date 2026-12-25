@@ -67,7 +67,6 @@ from .const import (
     CONF_NOTIFY_SERVICE,
     CONF_POWER_SENSOR,
     CONF_PROFILE,
-    CONF_RESERVE_SOC,
     CONF_NIGHT_ON_BATTERY,
     CONF_NIGHT_RESERVE,
     CONF_SOLAR_ACTUAL,
@@ -271,7 +270,6 @@ def _profit_schema(cur: dict) -> vol.Schema:
                 CONF_GAIN_THRESHOLD, default=cur.get(CONF_GAIN_THRESHOLD, DEFAULTS[CONF_GAIN_THRESHOLD])
             ): _num(0, 1, 0.005, "EUR/kWh"),
             vol.Required(CONF_EFFICIENCY, default=cur.get(CONF_EFFICIENCY, DEFAULTS[CONF_EFFICIENCY])): _num(50, 100, 1, "%"),
-            vol.Required(CONF_RESERVE_SOC, default=cur.get(CONF_RESERVE_SOC, DEFAULTS[CONF_RESERVE_SOC])): _num(0, 50, 5, "%"),
             # P1 (v1.4.0)
             vol.Required(
                 CONF_NIGHT_ON_BATTERY, default=cur.get(CONF_NIGHT_ON_BATTERY, DEFAULTS[CONF_NIGHT_ON_BATTERY])
@@ -613,7 +611,6 @@ class ChefConfigFlow(ConfigFlow, domain=DOMAIN):
             "solar": ", ".join(solar.get(e, e) for e in d.get(CONF_SOLAR_ENTRIES) or []) or "—",
             "threshold": f"{float(d.get(CONF_GAIN_THRESHOLD, DEFAULTS[CONF_GAIN_THRESHOLD])):.3f}",
             "efficiency": f"{float(d.get(CONF_EFFICIENCY, DEFAULTS[CONF_EFFICIENCY])):g}",
-            "reserve": f"{float(d.get(CONF_RESERVE_SOC, DEFAULTS[CONF_RESERVE_SOC])):g}",
             "loads": loads or "—",
             "power_sensor": d.get(CONF_POWER_SENSOR) or "—",
             "routers": ", ".join(r["name"] for r in d.get(CONF_ROUTERS) or []) or "—",
@@ -669,13 +666,12 @@ class ChefOptionsFlow(OptionsFlow):
     async def async_step_economy(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:
             return self._save(user_input)
-        # v1.4.1 (F1) : seuil, réserve et profil se règlent aussi à chaud (entités de la carte) ;
+        # v1.4.1 (F1) : seuil et profil se règlent aussi à chaud (entités de la carte) ;
         # l'écran montre les valeurs en vigueur, pour qu'un simple « Valider » ne les écrase pas
         cur = dict(self._cur)
         orch = getattr(self.config_entry, "runtime_data", None)
         if orch is not None:
-            for key, attr in ((CONF_GAIN_THRESHOLD, "gain_threshold"), (CONF_RESERVE_SOC, "reserve_soc"),
-                              (CONF_PROFILE, "profile_name")):
+            for key, attr in ((CONF_GAIN_THRESHOLD, "gain_threshold"), (CONF_PROFILE, "profile_name")):
                 value = getattr(orch, attr, None)
                 if value is not None:
                     cur[key] = value

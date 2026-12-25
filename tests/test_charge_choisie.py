@@ -95,7 +95,7 @@ def pas(n=96, start=T0, conso=0.1):
 
 
 def plan_de(steps, bat=BAT, s=S):
-    return pl.compute_plan_with_reserve(steps, bat, s, None, None)
+    return pl.compute_plan(steps, bat, s)
 
 
 def test_charge_immediate_dans_le_plan():
@@ -144,9 +144,9 @@ def test_date_au_dela_des_previsions():
 def test_puissance_choisie_pour_cette_nuit():
     steps = pas()
     charge = pl.Override("charge", 100.0)
-    pleine = pl.compute_plan_with_reserve(steps, BAT, S, charge, None)
-    douce = pl.compute_plan_with_reserve(steps, BAT, pl.replace(S, charge_cap_w=1500.0), charge, None)
-    trop = pl.compute_plan_with_reserve(steps, BAT, pl.replace(S, charge_cap_w=500.0), charge, None)
+    pleine = pl.compute_plan(steps, BAT, S, charge)
+    douce = pl.compute_plan(steps, BAT, pl.replace(S, charge_cap_w=1500.0), charge)
+    trop = pl.compute_plan(steps, BAT, pl.replace(S, charge_cap_w=500.0), charge)
     assert douce.charge_start < pleine.charge_start  # plus lente, elle part plus tôt
     assert not douce.may_not_finish and trop.may_not_finish
     assert max(sp.charge_kwh for sp in douce.steps) <= 1.5 / 4 + 1e-6

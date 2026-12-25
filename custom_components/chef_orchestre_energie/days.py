@@ -109,11 +109,7 @@ def summarize(plan, start: datetime, end: datetime, forecast: bool) -> dict[str,
     out["night_decided"] = decided
     out["night_state"] = plan.state if decided else None
     out["target_soc"] = plan.target_soc if decided else None
-    rf, ru = getattr(plan, "reserve_from", None), getattr(plan, "reserve_until", None)
-    in_day = decided and rf is not None and start <= rf < end
-    out["reserve_soc"] = plan.reserve_soc if in_day else None
-    out["reserve_from"] = _iso(rf) if in_day else None
-    out["reserve_until"] = _iso(ru) if in_day else None
+    out["reserve_soc"] = plan.reserve_soc if decided else None  # v1.6.0 : réserve voulue
     floors = [sp.floor_soc for sp in steps if sp.floor_soc is not None and sp.mode == "smart"]
     out["night_floor_soc"] = min(floors) if floors else None
     out["modes"] = [[_iso(sp.start), sp.mode] for sp in _changes(steps)]

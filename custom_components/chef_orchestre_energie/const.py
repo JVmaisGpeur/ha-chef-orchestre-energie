@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.5.2"
+VERSION = "1.6.0"
 PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -49,6 +49,9 @@ CONTROLLER_NAME = NAME
 # ha-zendure-solarflow-local ≥ 1.6.0 : plafonds, puissance à ne pas couvrir, calibration
 # (détectés par leurs entités, jamais par la version)
 CEILING_KEYS = ("charge_power_limit", "discharge_power_limit", "excluded_power")
+# ha-zendure-solarflow-local ≥ 1.9.0 : puissances minimales (v1.6.0), facultatives
+POWER_MIN_KEYS = ("charge_power_min", "discharge_power_min")
+CARD_DEVICES_MAX = 4  # gros appareils montrés dans les flux de la carte
 UNIT_CAL_KEYS = ("calibrating",)
 # ha-zendure-solarflow-local ≥ 1.7.0 : provenance de l'énergie de charge (v1.4.0, C1/C2)
 PROVENANCE_KEYS = (
@@ -92,6 +95,8 @@ ROUTER_KEYS = (
     "routing_power_threshold",
     # ha-routeur-f1atb ≥ 1.2.0 (hygiène du ballon) : lu s'il existe
     "hygiene_due",
+    # puissance d'une marche forcée (micrologiciel 17), pour « Chauffer l'eau » (v1.6.0)
+    "force_opening",
 )
 ROUTER_REQUIRED = ("routed_power", "connected")
 # Clés acceptées par set_external_control : mode, boost, target_temperature
@@ -125,7 +130,7 @@ CONF_SOLAR_CORRECTION = "solar_correction"
 CONF_TEMPO_ASSUMPTION = "tempo_assumption"
 CONF_FINISH_ADVANCE = "finish_advance"  # min
 CONF_LOADS = "loads"
-CONF_RESERVE_SOC = "reserve_soc"  # % (E2)
+CONF_RESERVE_SOC = "reserve_soc"  # % : valeur de départ de la réserve (v1.6.0)
 CONF_NIGHT_ON_BATTERY = "night_on_battery"  # P1 (v1.4.0) : nuit sur batterie quand le soleil suffit
 CONF_NIGHT_RESERVE = "night_reserve"  # kWh gardés en plus du besoin des prochaines heures pleines
 CONF_POWER_SENSOR = "power_sensor"  # puissance au tableau (E4)
@@ -243,7 +248,11 @@ SERVICE_FULL_CHARGE = "full_charge"
 SERVICE_SNOW_ANSWER = "snow_answer"
 SERVICE_CAMERA_ZONES = "set_camera_zones"
 SERVICE_DISMISS_SOLAR_NOTICE = "dismiss_solar_notice"
-SERVICE_PLAN_USAGE = "plan_usage"  # v1.4.5
+# v1.6.0 : boutons « Charger la batterie » et « Chauffer l'eau », appareils de la carte
+SERVICE_FORCE_CHARGE = "force_charge"
+SERVICE_FORCE_HEATING = "force_heating"
+SERVICE_CANCEL_FORCING = "cancel_forcing"
+SERVICE_SET_CARD_DEVICES = "set_card_devices"
 SERVICE_SEND_MESSAGE = "send_message"  # v1.5.0 : envoyer un message tout de suite, pour l'essayer
 MESSAGE_TYPES = ["morning", "monthly", "drift"]
 

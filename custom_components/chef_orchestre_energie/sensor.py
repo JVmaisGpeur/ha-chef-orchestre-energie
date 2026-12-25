@@ -255,21 +255,23 @@ class ChefSensor(ChefEntity, SensorEntity):
                     "data": r.get("data"), "drift": self.orch.messenger.drift_found}
         if key == "night_plan":
             if plan is None:
-                return None
-            reserve = self.orch.reserve_now()
+                # Avant le premier calcul : la carte montre déjà le prix, le stockage et les routeurs
+                return {
+                    "missing": self.orch.missing,
+                    "tariff_ok": self.orch.tariff_ok,
+                    "tariff_entity": self.orch.tariff_entities.get("prix_actuel"),
+                    "battery_ok": self.orch.sources_ok,
+                    "routers": self.orch.router_status,
+                    **self.orch.storage_attributes(),
+                }
             return {
                 "reason": plan.reason,
                 "missing": self.orch.missing,
                 "price_gap": plan.price_gap,
                 "charge_end": plan.charge_end.isoformat() if plan.charge_end else None,
-                "reserve_soc": plan.reserve_soc,
-                # R1 (v1.3.5) : réserve prévue pour les heures creuses de la nuit seulement
-                "reserve_from": plan.reserve_from.isoformat() if plan.reserve_from else None,
-                "reserve_until": plan.reserve_until.isoformat() if plan.reserve_until else None,
-                "reserve_active": reserve is not None,
+                "reserve_soc": plan.reserve_soc,  # v1.6.0 : réserve voulue, None sans réserve
                 "user_min_soc": self.orch.user_soc.get("min"),
                 "user_max_soc": self.orch.user_soc.get("max"),
-                "applied_min_soc": self.orch.applied_min_soc(reserve),
                 "applied_max_soc": 100 if self.orch.full_charge else self.orch.user_soc.get("max"),
                 "full_charge": self.orch.full_charge,
                 "gain_threshold": self.orch.gain_threshold,
@@ -277,7 +279,6 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "tariff_ok": self.orch.tariff_ok,
                 "tariff_entity": self.orch.tariff_entities.get("prix_actuel"),
                 "battery_ok": self.orch.sources_ok,
-                "reserve_available": self.orch.e2_ok,
                 "consumption_source": self.orch.consumption_source,
                 "window_start": plan.window_start.isoformat() if plan.window_start else None,
                 "window_end": plan.window_end.isoformat() if plan.window_end else None,
@@ -313,7 +314,7 @@ class ChefSensor(ChefEntity, SensorEntity):
                 "red_keep_kwh": plan.red_keep_kwh,
                 # v1.4.2 : marge automatique (Q3), confiance (Q2), neige (Q5)
                 **self.orch.precision_attributes(),
-                **self.orch.usage_attributes(),  # v1.4.5 (U2)
+                **self.orch.storage_attributes(),  # v1.6.0 : bloc Stockage et forçages
                 **self.orch.ev_attributes(),  # v1.4.11 : charges de voiture connues
                 "confidence": self.orch.confidence_attributes(),
                 "solar": self.orch.solar_attributes(),
