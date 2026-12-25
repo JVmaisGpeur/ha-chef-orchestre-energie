@@ -723,6 +723,7 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
             "number", "zendure_local", f"TESTSN0001_{key}", config_entry=bat, device_id=dev,
             translation_key=key, suggested_object_id=f"batterie_test_{key}")
         hass.states.async_set(ent.entity_id, state, attrs)
+    entry = await _assistant(hass)  # avant le routeur, qui ajouterait un écran
     f1 = MockConfigEntry(domain="f1atb_routeur", title="Routeur test", unique_id="ROUTEUR1")
     f1.add_to_hass(hass)
     rdev = dr.async_get(hass).async_get_or_create(
@@ -739,7 +740,6 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
             translation_key=key, suggested_object_id=f"routeur_test_{key}")
         hass.states.async_set(ent.entity_id, state, attrs)
 
-    entry = await _assistant(hass)
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "subscribed_kva": 9,
                         "routers": [{"device_id": rdev, "name": "Ballon", "usage": "water_heater"}]})
