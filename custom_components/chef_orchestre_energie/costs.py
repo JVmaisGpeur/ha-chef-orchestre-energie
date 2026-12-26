@@ -16,7 +16,7 @@ INITIAL_ESTIMATED_SHARE = 0.10  # C2 : « estimé » tant que le stock initial p
 def weighted_wear(values: list[tuple[float, float | None]]) -> float | None:
     """C4 : usure par kWh restitué lue dans la Rentabilité solaire.
 
-    `values` : (storage_cost €/kWh, capacité utile kWh ou None) par batterie. Moyenne
+    `values` : (cycle_wear €/kWh, capacité utile kWh ou None) par batterie. Moyenne
     pondérée par la capacité ; sans capacité connue, moyenne simple. None si aucune valeur.
     """
     vals = [(c, cap) for c, cap in values if c is not None and c >= 0]

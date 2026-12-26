@@ -902,3 +902,38 @@ async def test_v161_service_retire_et_suppression(hass: HomeAssistant, hass_stor
     assert f"{DOMAIN}.{entry.entry_id}" not in hass_storage
     assert not [i for d, i in registre.issues if d == DOMAIN]
     assert not _entites(hass, entry)
+
+
+async def test_v162_usure_lue_par_cycle(hass: HomeAssistant) -> None:
+    """v1.6.2 : le coût de stockage, qui bondit quand la batterie sert peu, n'est jamais pris pour une usure."""
+    _environnement(hass)
+    entry = await _assistant(hass)
+    orch = entry.runtime_data
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "wear_source": "solar_payback", "wear": 0.021})
+    await hass.async_block_till_done()
+    orch = entry.runtime_data
+    bilan = MockConfigEntry(domain="solar_payback", title="Bilan test")
+    bilan.add_to_hass(hass)
+    reg = er.async_get(hass)
+
+    def capteur(batterie: str, cle: str, valeur: str, capacite: float) -> str:
+        ent = reg.async_get_or_create("sensor", "solar_payback", f"{batterie}_{cle}", config_entry=bilan, translation_key=cle)
+        hass.states.async_set(ent.entity_id, valeur, {"usable_capacity": capacite, "unit_of_measurement": "EUR/kWh"})
+        return ent.entity_id
+
+    # Rentabilité d'avant la 1.0.5 : coût de stockage seul, la valeur saisie sert
+    capteur("b1", "storage_cost", "0.44", 4.0)
+    assert orch._wear() == 0.021 and orch.wear_source == "manual"
+    # Mise à jour de la Rentabilité pendant que SEE tourne : trouvée sans redémarrage
+    b1 = capteur("b1", "cycle_wear", "0.04", 4.0)
+    assert orch._wear() == 0.04 and orch.wear_source == "solar_payback"
+    # Pas encore calculée : valeur saisie, puis retour à la lecture
+    hass.states.async_set(b1, "unavailable")
+    assert orch._wear() == 0.021 and orch.wear_source == "manual"
+    capteur("b1", "cycle_wear", "0.04", 4.0)
+    assert orch._wear() == 0.04
+    # Choix « Saisie » respecté
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "wear_source": "manual", "wear": 0.033})
+    await hass.async_block_till_done()
+    assert entry.runtime_data._wear() == 0.033 and entry.runtime_data.wear_source == "manual"
+    await _decharger(hass, entry)

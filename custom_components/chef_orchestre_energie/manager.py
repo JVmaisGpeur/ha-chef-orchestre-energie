@@ -2366,6 +2366,8 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         """C4 : usure par kWh restitué, lue dans la Rentabilité solaire si elle est là."""
         manual = float(self.cfg[CONF_WEAR])
         if self.cfg.get(CONF_WEAR_SOURCE, DEFAULTS[CONF_WEAR_SOURCE]) == "solar_payback":
+            if not self.wear_entities:  # Rentabilité démarrée, installée ou mise à jour après SEE
+                self.wear_entities = src.platform_entities(self.hass, PAYBACK_DOMAIN, PAYBACK_WEAR_KEY)
             values = []
             for eid in self.wear_entities:
                 st = self.hass.states.get(eid)

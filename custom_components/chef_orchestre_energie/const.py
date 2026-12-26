@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -66,7 +66,7 @@ PROVENANCE_REQUIRED = PROVENANCE_KEYS[:4]
 TARIFF_OPTIONAL_KEYS = ("prix_revente",)
 # Rentabilité solaire (C4) : usure par kWh restitué
 PAYBACK_DOMAIN = "solar_payback"
-PAYBACK_WEAR_KEY = "storage_cost"
+PAYBACK_WEAR_KEY = "cycle_wear"  # ≥ 1.0.5 ; jamais `storage_cost`, qui monte quand la batterie sert peu
 
 # v1.4.11 : suivi de charge VE (ha-ev-charge-tracker, facultatif), lu par translation_key
 EV_DOMAIN = "ev_charge_tracker"

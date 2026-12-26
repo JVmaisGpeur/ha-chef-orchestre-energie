@@ -137,7 +137,7 @@
         },
         "data_description": {
           "efficiency": "85 % par défaut, puis appris sur 30 jours à partir des compteurs d'énergie de la batterie.",
-          "wear_source": "Lue dans la Rentabilité solaire : son coût de stockage (usure par kWh restitué) remplace la valeur ci-dessous tant qu'il est disponible. Saisie : la valeur ci-dessous est toujours utilisée.",
+          "wear_source": "Lue dans la Rentabilité solaire (1.0.5 ou plus récente) : son usure par kWh restitué remplace la valeur ci-dessous tant qu'elle est disponible. Saisie : la valeur ci-dessous est toujours utilisée.",
           "wear": "Prix de la batterie ÷ (capacité × nombre de cycles annoncé). 0 pour l'ignorer.",
           "gain_threshold": "La batterie ne charge la nuit que si chaque kWh rendu rapporte au moins ce montant (0,02 par défaut).",
           "profile": "Marge ajoutée au besoin des heures pleines : prudent 20 %, équilibré 10 %, économe 0 %.",

@@ -137,7 +137,7 @@
         },
         "data_description": {
           "efficiency": "85 % by default, then learned over 30 days from the battery energy counters.",
-          "wear_source": "Read from Solar payback: its storage cost (wear per kWh delivered) replaces the value below while it is available. Entered: the value below is always used.",
+          "wear_source": "Read from Solar payback (1.0.5 or later): its wear per delivered kWh replaces the value below while it is available. Entered: the value below is always used.",
           "wear": "Battery price ÷ (capacity × announced cycles). 0 to ignore.",
           "gain_threshold": "A night grid charge only happens if each kWh returned earns at least this much (0.02 by default).",
           "profile": "Safety margin added to the peak-hour need: cautious 20 %, balanced 10 %, economical 0 %.",

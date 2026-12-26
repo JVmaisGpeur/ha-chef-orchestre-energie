@@ -286,7 +286,7 @@ def _economy_schema(cur: dict) -> vol.Schema:
             vol.Required(
                 CONF_WEAR_SOURCE, default=cur.get(CONF_WEAR_SOURCE, DEFAULTS[CONF_WEAR_SOURCE])
             ): _choice(WEAR_SOURCES, "wear_source"),
-            vol.Required(CONF_WEAR, default=cur.get(CONF_WEAR, DEFAULTS[CONF_WEAR])): _num(0, 1, 0.005, "EUR/kWh"),
+            vol.Required(CONF_WEAR, default=cur.get(CONF_WEAR, DEFAULTS[CONF_WEAR])): _num(0, 1, 0.001, "EUR/kWh"),
             vol.Required(CONF_PROFILE, default=cur.get(CONF_PROFILE, DEFAULTS[CONF_PROFILE])): _choice(
                 list(PROFILES), "profile"
             ),
