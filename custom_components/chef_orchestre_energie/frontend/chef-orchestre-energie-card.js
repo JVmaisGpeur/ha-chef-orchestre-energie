@@ -113,6 +113,8 @@ const ENERGY_I18N = {
       spare: "Soleil en trop pour les batteries",
       forced_heat: "Chauffe demandée",
       forced_pause: "Chauffe en pause : limite du contrat",
+      forced_sun: "Chauffe demandée, au surplus solaire",
+      forced_sun_wait: "Attend le surplus solaire",
       offline: "Hors ligne",
       display_only: "Affichage seulement",
       autonomous: "Fonctionne seul",
@@ -171,7 +173,20 @@ const ENERGY_I18N = {
       end: (e, c) => `Fin prévue vers ${e}${c ? `, environ ${c} €` : ""}.`,
       stop: "Arrêter et revenir en automatique",
       last: (w, r) => `La dernière fois, ${w} : ${r}.`,
-      reasons: { done: "terminé normalement", cancelled: "annulé", missed: "le départ a été manqué", mute: "arrêté, mesure absente", thermostat: "arrêté par le thermostat du ballon", too_long: "arrêté, trop long" },
+      reasons: { done: "terminé normalement", cancelled: "annulé", missed: "le départ a été manqué", mute: "arrêté, mesure absente", thermostat: "arrêté par le thermostat du ballon", too_long: "arrêté, trop long", no_sun: "arrêté au coucher du soleil", not_taken: "arrêté, le chauffe-eau ne prenait plus le surplus" },
+      source: "Énergie",
+      srcAll: "Solaire et réseau",
+      srcSun: "Surplus solaire seulement",
+      powerMax: "Puissance de charge maximum",
+      follows: (w) => `Puissance de chauffe : elle suit le surplus${w ? `, jusqu'à ${w}` : ""}.`,
+      sunrise: "Départ au lever du soleil",
+      batSun: (s, v, k) => `${s}, jusqu'à ${v} % avec le surplus solaire${k ? ` (environ ${k} kWh)` : ""}. La batterie passe avant l'eau, rien n'est acheté au réseau pour elle.`,
+      eauSun: (s, v) => `${s}, jusqu'à ${v} °C avec le surplus solaire. L'eau passe avant la batterie, rien n'est acheté au réseau pour elle.`,
+      sunEnd: "Arrêt au plus tard au coucher du soleil.",
+      sunCap: "Le routeur peut s'arrêter avant, à sa propre limite de température au soleil.",
+      sunAt: (n) => `${n} au lever du soleil`,
+      sunPlanned: (n, v) => `${n} prévue au lever du soleil, jusqu'à ${v}`,
+      withSun: ", avec le surplus solaire",
       full: "Dernière charge complète",
       fullOn: (d, n) => `le ${d} (${n} j)`,
       fullNo: (n) => `pas vue depuis ${n} j`,
@@ -280,6 +295,8 @@ const ENERGY_I18N = {
       spare: "More sun than the batteries need",
       forced_heat: "Requested heating",
       forced_pause: "Heating paused: contract limit",
+      forced_sun: "Requested heating, on solar surplus",
+      forced_sun_wait: "Waiting for solar surplus",
       offline: "Offline",
       display_only: "Display only",
       autonomous: "Runs on its own",
@@ -338,7 +355,20 @@ const ENERGY_I18N = {
       end: (e, c) => `Expected to end around ${e}${c ? `, about ${c} €` : ""}.`,
       stop: "Stop and return to automatic",
       last: (w, r) => `Last time, ${w}: ${r}.`,
-      reasons: { done: "finished normally", cancelled: "cancelled", missed: "the start was missed", mute: "stopped, no measurement", thermostat: "stopped by the tank's thermostat", too_long: "stopped, took too long" },
+      reasons: { done: "finished normally", cancelled: "cancelled", missed: "the start was missed", mute: "stopped, no measurement", thermostat: "stopped by the tank's thermostat", too_long: "stopped, took too long", no_sun: "stopped at sunset", not_taken: "stopped, the water heater no longer took the surplus" },
+      source: "Energy",
+      srcAll: "Solar and grid",
+      srcSun: "Solar surplus only",
+      powerMax: "Maximum charging power",
+      follows: (w) => `Heating power: it follows the surplus${w ? `, up to ${w}` : ""}.`,
+      sunrise: "Starts at sunrise",
+      batSun: (s, v, k) => `${s}, up to ${v} % with the solar surplus${k ? ` (about ${k} kWh)` : ""}. The battery goes before the water, nothing is bought from the grid for it.`,
+      eauSun: (s, v) => `${s}, up to ${v} °C with the solar surplus. The water goes before the battery, nothing is bought from the grid for it.`,
+      sunEnd: "Stops at sunset at the latest.",
+      sunCap: "The router may stop earlier, at its own solar temperature limit.",
+      sunAt: (n) => `${n} at sunrise`,
+      sunPlanned: (n, v) => `${n} planned at sunrise, up to ${v}`,
+      withSun: ", with the solar surplus",
       full: "Last full charge",
       fullOn: (d, n) => `on ${d} (${n} d)`,
       fullNo: (n) => `not seen for ${n} d`,
@@ -816,7 +846,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     for (const k of ["bat", "eau"]) {
       const run = (F[k].run = a.forcing?.[FORCE[k].kind] || null);
       const goal = run && `${nf(run.target)} ${FORCE[k].u}`;
-      this.$(`t-${k}`).textContent = !run ? t[k].title : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? t.paused(goal) : t.running(goal);
+      this.$(`t-${k}`).textContent = !run ? t[k].title : this._dawn(run) ? t.sunAt(t[k].noun) : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? t.paused(goal) : t.running(goal);
     }
     this.$("b-eau").hidden = !heaters.length;
     this.$("b-bat").classList.toggle("sun", !!F.bat.run);
@@ -827,6 +857,10 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
       if (this._runKey(k) !== this._shown) this._drawForce(k);
       else this._sum(k);
     }
+  }
+  /* Surplus solaire demandé, soleil couché : SEE attend le lever */
+  _dawn(run) {
+    return !!run.solar && !run.running && this._a.storage?.sun_up === false && Date.parse(run.at) <= Date.now();
   }
   _runKey(k) {
     const r = this._f[k].run;
@@ -869,20 +903,21 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     const foot = `${last && t.reasons[last.reason] ? `<div class="sm mut" style="margin-top:12px">${esc(t.last(this._when(last.at), t.reasons[last.reason]))}</div>` : ""}${k === "bat" ? this._fullLines() : ""}`;
     if (f.run) {
       const goal = `${nf(f.run.target)} ${u}`;
-      const text = !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? t.held(T.noun, goal) : t.active(T.noun, goal);
-      return `<div class="txt"><div>${esc(text)}${f.run.power_w ? esc(t.withW(W(f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? t.stop : this._t.cancel}</button>${foot}</div>`;
+      const text = this._dawn(f.run) ? t.sunPlanned(T.noun, goal) : !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? t.held(T.noun, goal) : t.active(T.noun, goal);
+      return `<div class="txt"><div>${esc(text)}${f.run.solar ? esc(t.withSun) : ""}${f.run.power_w ? esc(t.withW(W(f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? t.stop : this._t.cancel}</button>${foot}</div>`;
     }
-    const cheap = this._cheap();
+    const cheap = f.sol ? null : this._cheap();
     if (f.begin === "cheap" && !cheap) f.begin = "now";
     const d = new Date(this._at(f));
     const hh = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     const b = (v, l, on) => `<button role="radio" aria-checked="${on}" data-begin="${v}" data-k="${k}">${l}</button>`;
     const heaters = this._a.heaters || [];
-    return `<div class="txt">${k === "eau" && heaters.length > 1 ? `<div class="h" style="margin-top:0">${t.which}</div><div class="pick" role="radiogroup" aria-label="${t.which}">${heaters.map((h) => `<button role="radio" aria-checked="${h.device_id === f.dev}" data-heater="${esc(h.device_id)}" data-k="eau">${esc(h.name)}</button>`).join("")}</div>` : ""}<div class="row"><span>${T.current}</span><span class="val">${f.now === null ? "—" : `${nf(f.now)} ${u}`}</span></div>${k === "eau" ? `<div class="row"><span>${t.surplus}</span><span class="val">${W(this._sun ?? null)}</span></div>` : ""}
+    return `<div class="txt">${k === "eau" && heaters.length > 1 ? `<div class="h" style="margin-top:0">${t.which}</div><div class="pick" role="radiogroup" aria-label="${t.which}">${heaters.map((h) => `<button role="radio" aria-checked="${h.device_id === f.dev}" data-heater="${esc(h.device_id)}" data-k="eau">${esc(h.name)}</button>`).join("")}</div>` : ""}<div class="row"><span>${T.current}</span><span class="val">${f.now === null ? "—" : `${nf(f.now)} ${u}`}</span></div><div class="row"><span>${t.surplus}</span><span class="val">${W(this._sun ?? null)}</span></div>
+<div class="h">${t.source}</div><div class="pick" role="radiogroup" aria-label="${t.source}"><button role="radio" aria-checked="${!f.sol}" data-src="all" data-k="${k}">${t.srcAll}</button><button role="radio" aria-checked="${!!f.sol}" data-src="sun" data-k="${k}">${t.srcSun}</button></div>
 <div class="h">${t.start}</div><div class="pick" role="radiogroup" aria-label="${t.start}">${b("now", t.now, f.begin === "now")}${cheap ? b("cheap", t.cheap, f.begin === "cheap") : ""}${b("60", t.inH(1), false)}${b("120", t.inH(2), false)}<input type="time" data-time data-k="${k}" aria-label="${t.startTime}" value="${f.begin === "now" ? "" : hh}"></div>
 <div class="h">${T.what}</div><div class="pick" role="radiogroup" aria-label="${T.what}">${F.picks.filter((n) => n <= f.hi).map((n) => `<button role="radio" aria-checked="${n === f.v}" data-lev="${n}" data-k="${k}" ${f.now !== null && f.now >= n ? "disabled" : ""}>${n} ${u}</button>`).join("")}</div>
 <div class="sl"><input type="range" data-rl data-k="${k}" min="${F.lo}" max="${f.hi}" step="1" value="${f.v}" aria-label="${T.what}"><b id="o-v"></b></div>
-${f.adj ? `<div class="h">${T.power}</div><div class="sl"><input type="range" data-rp data-k="${k}" min="${this._pmin(f)}" max="${Math.ceil(f.top / 50) * 50}" step="50" value="${this._power(f)}" aria-label="${T.power}"><b id="o-p"></b></div>` : k === "eau" ? `<div class="sm" style="margin-top:8px">${t.fixed(f.top ? W(f.top) : "")}</div>` : ""}
+${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.top ? W(f.top) : "")}</div>` : f.adj ? `<div class="h">${f.sol ? t.powerMax : T.power}</div><div class="sl"><input type="range" data-rp data-k="${k}" min="${this._pmin(f)}" max="${Math.ceil(f.top / 50) * 50}" step="50" value="${this._power(f)}" aria-label="${T.power}"><b id="o-p"></b></div>` : k === "eau" ? `<div class="sm" style="margin-top:8px">${t.fixed(f.top ? W(f.top) : "")}</div>` : ""}
 <div class="sm" id="o-s" aria-live="polite" style="margin-top:8px"></div><div class="sm err" id="o-e" role="alert"></div>
 <button class="go" id="o-g" data-force="go" data-k="${k}">${T.title}</button>${foot}</div>`;
   }
@@ -921,7 +956,12 @@ ${f.adj ? `<div class="h">${T.power}</div><div class="sl"><input type="range" da
     let end = at;
     if (f.why) out.push(f.why);
     else if (done) out.push(t[k].already(nf(f.now)));
-    else if (k === "bat") {
+    else if (f.sol) {
+      const go = f.begin === "now" && a.storage?.sun_up === false ? t.sunrise : start;
+      const per = num(a.full_charge_kwh_per_point);
+      out.push(k === "bat" ? t.batSun(go, f.v, per ? nf((f.v - f.now) * per, 1) : "") : t.eauSun(go, f.v), t.sunEnd);
+      if (k === "eau") out.push(t.sunCap);
+    } else if (k === "bat") {
       const per = num(a.full_charge_kwh_per_point);
       if (per) {
         const kwh = (f.v - f.now) * per;
@@ -935,7 +975,7 @@ ${f.adj ? `<div class="h">${T.power}</div><div class="sl"><input type="range" da
       out.push(t.eauSum(start, f.v, c === null || p === null ? "" : nf((c * p) / 1000, 2)));
       if (f.adj && p < f.top) out.push(t.about);
     }
-    if (!f.why && !done) {
+    if (!f.why && !done && !f.sol) {
       const list = this._tariff()?.attributes?.previsions || [];
       const sunny = k === "eau" && f.begin === "now" && this._sun >= p;
       if (this._hasCheap() && !sunny && list.some((x) => !x.heures_creuses && Date.parse(x.debut) < Math.max(end, at + 1) && at < Date.parse(x.fin))) out.push(t.dear);
@@ -968,9 +1008,10 @@ ${f.adj ? `<div class="h">${T.power}</div><div class="sl"><input type="range" da
       f.dev = b.dataset.heater;
       f.p = null;
       this._force(this._a, this._s(this._see.auto_control)?.state === "on");
-    } else if (b.dataset.lev) f.v = Number(b.dataset.lev);
+    } else if (b.dataset.src) f.sol = b.dataset.src === "sun";
+    else if (b.dataset.lev) f.v = Number(b.dataset.lev);
     else f.begin = /^\d+$/.test(b.dataset.begin) ? Date.now() + Number(b.dataset.begin) * 60000 : b.dataset.begin;
-    const [name, val] = ["heater", "lev", "begin"].map((n) => [n, b.dataset[n]]).find((x) => x[1] !== undefined);
+    const [name, val] = ["heater", "src", "lev", "begin"].map((n) => [n, b.dataset[n]]).find((x) => x[1] !== undefined);
     this._drawForce(k);
     [...this.$("pop").querySelectorAll(`[data-${name}]`)].find((x) => x.dataset[name] === val)?.focus();
   }
@@ -984,7 +1025,8 @@ ${f.adj ? `<div class="h">${T.power}</div><div class="sl"><input type="range" da
         const data = k === "bat" ? { target_soc: f.v } : { temperature: f.v, device_id: f.dev };
         if (f.begin !== "now") data.at = new Date(this._at(f)).toISOString();
         const p = this._power(f);
-        if (f.adj && p < f.top) data.power_w = p;
+        if (f.adj && p < f.top && !(k === "eau" && f.sol)) data.power_w = p;
+        if (f.sol) data.solar_only = true;
         await this._call(SEE, k === "bat" ? "force_charge" : "force_heating", data);
         f.begin = "now";
       }

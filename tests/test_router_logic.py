@@ -182,3 +182,41 @@ def test_chauffe_deplacee_forcee_puis_plage_bloquee():
     assert d.force and not d.lock and d.no_discharge and d.reason == rl.R_SHIFT_HEAT
     d = lg.step(inp(1, on_slot=True, slot_shifted=True))
     assert d.lock and not d.force and d.reason == rl.R_SHIFTED
+
+
+# ---------------------------------------------------------------- v1.7.0 : eau au surplus solaire seulement
+def test_surplus_demande_pour_l_eau():
+    lg = rl.RouterLogic()
+    d = rl.solar_request(lg, inp(0, routed_w=600), False, False)
+    assert d.solar and not d.lock and not d.force and d.charge_ceiling_w == 0 and d.reason == rl.R_SUN
+    # ballon à pleine puissance : le reste du surplus va aux batteries
+    assert rl.solar_request(lg, inp(1, routed_w=2350), False, False).charge_ceiling_w is None
+    # surplus laissé par le ballon : rendu aux batteries
+    assert rl.solar_request(lg, inp(2), False, True).charge_ceiling_w is None
+    # une chauffe déplacée, au réseau, n'a pas lieu pendant ce temps
+    assert not rl.solar_request(lg, inp(3, force_heat=True), False, False).force
+
+
+def test_surplus_jamais_de_plage_au_reseau_sauf_hygiene():
+    lg = rl.RouterLogic()
+    d = rl.solar_request(lg, inp(0, on_slot=True), False, False)
+    assert d.lock and d.reason == rl.R_SUN_WAIT
+    d = rl.solar_request(lg, inp(1, on_slot=True, hygiene_due=True), False, False)
+    assert not d.lock and d.no_discharge
+
+
+def test_surplus_les_batteries_ne_chauffent_pas_l_eau_meme_l_ete():
+    lg = rl.RouterLogic()
+    ete = dict(soc=95, batteries_sun_ok=True, battery_w=-500, routed_w=600)
+    for t in range(2):
+        rl.solar_request(lg, inp(t, **ete), False, False)
+    assert rl.solar_request(lg, inp(2, **ete), False, False).reason == rl.R_SHED
+
+
+def test_surplus_demande_aussi_pour_la_batterie():
+    lg = rl.RouterLogic()
+    assert rl.solar_request(lg, inp(0, battery_w=500, max_charge_w=1000), True, False).lock
+    # batterie à la puissance choisie : le reste va à l'eau
+    for t in (1, 2, 3):
+        d = rl.solar_request(lg, inp(t, battery_w=990, max_charge_w=1000, grid_export=True), True, False)
+    assert d.solar and d.charge_ceiling_w is None

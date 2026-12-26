@@ -6,7 +6,7 @@ positive en charge, négative en décharge (comme ha-zendure-solarflow-local).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 BATTERY_FIRST = "battery_first"
@@ -40,6 +40,7 @@ R_HOT = "hot"  # ballon chaud
 R_SHIFTED = "shifted"  # plage ON du routeur bloquée : la chauffe est déplacée
 R_SHIFT_HEAT = "shift_heat"  # chauffe déplacée en cours (marche forcée du Chef)
 R_SPARE = "spare"  # v1.4.6 (C7) : soleil au-delà du plan des batteries
+R_SUN, R_SUN_WAIT = "forced_sun", "forced_sun_wait"  # v1.7.0 : « Chauffer l'eau » au surplus solaire seulement
 R_HYGIENE = "hygiene"  # v1.4.6 (C1) : plage ON gardée pour l'hygiène du ballon
 
 
@@ -72,6 +73,7 @@ class RouterDecision:
     charge_ceiling_w: float | None = None  # plafond de charge des batteries (routeur d'abord)
     no_discharge: bool = False  # interdire la décharge (plage ON qui chauffe)
     force: bool = False  # marche forcée à envoyer au routeur (chauffe déplacée)
+    solar: bool = False  # v1.7.0 : routage solaire seul à envoyer (jamais de rattrapage au réseau)
 
 
 @dataclass
@@ -152,6 +154,26 @@ class RouterLogic:
         if i.target_reached:
             return RouterDecision(False, R_HOT)
         return RouterDecision(False, R_SPARE if spare_keep and not i.all_full else R_ROUTING)
+
+
+def solar_request(logic: RouterLogic, i: RouterInputs, battery_first: bool, refused: bool) -> RouterDecision:
+    """v1.7.0 : « Chauffer l'eau » avec le surplus solaire seulement.
+
+    Le ballon passe avant les batteries (sauf si elles sont demandées aussi, ou sous leur
+    minimum), qui ne le chauffent jamais, même l'été. Une plage ON du routeur prendrait au
+    réseau : elle est bloquée, sauf pour l'hygiène. `refused` : le ballon ne prend pas le
+    surplus, qui retourne aux batteries."""
+    if i.on_slot:
+        if i.hygiene_due:
+            return logic.step(i)
+        return RouterDecision(True, R_SUN_WAIT)
+    dec = logic.step(replace(
+        i, priority=BATTERY_FIRST if battery_first else ROUTER_FIRST, force_heat=False, slot_shifted=False,
+        target_reached=refused, batteries_sun_ok=False, spare_kwh=None,
+    ))
+    if dec.lock:
+        return dec
+    return RouterDecision(False, R_SUN, charge_ceiling_w=dec.charge_ceiling_w, solar=True)
 
 
 def hygiene_due(

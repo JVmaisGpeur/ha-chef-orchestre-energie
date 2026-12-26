@@ -996,7 +996,7 @@
     },
     "force_charge": {
       "name": "Charge the battery",
-      "description": "Charges the battery from the grid up to the chosen level, ahead of automatic control. The subscribed power and the battery limits are still respected.",
+      "description": "Charges the battery to the requested level, before automatic management: from the grid, or with the solar surplus only. The subscribed power and the battery limits are still respected.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",
@@ -1013,12 +1013,16 @@
         "power_w": {
           "name": "Power",
           "description": "Charging power in watts. Empty: full power. Requires ha-zendure-solarflow-local 1.6.0."
+        },
+        "solar_only": {
+          "name": "Solar surplus only",
+          "description": "Nothing is bought from the grid for this charge. The battery takes the surplus before the water heater, up to the chosen power. Stops at sunset at the latest; asked at night, it starts at sunrise."
         }
       }
     },
     "force_heating": {
       "name": "Heat the water",
-      "description": "Forces the water heater on up to the chosen temperature, ahead of automatic control. Heating waits when the subscribed power is almost reached.",
+      "description": "Heats the water to the requested temperature, before automatic management: at the chosen power, or with the solar surplus only. Heating waits if the subscribed power is nearly reached.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",
@@ -1039,6 +1043,10 @@
         "power_w": {
           "name": "Power",
           "description": "Approximate heating power in watts. Empty: full power. The router setting is put back to its original value afterwards."
+        },
+        "solar_only": {
+          "name": "Solar surplus only",
+          "description": "Nothing is bought from the grid for this heating. The water heater takes the surplus before the batteries, and the router sets the power itself. Stops at sunset at the latest, or at the router's own solar limit; asked at night, it starts at sunrise."
         }
       }
     },

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0 – non publiée
+
+- **« Charger la batterie » et « Chauffer l'eau » avec le surplus solaire seulement.** Un nouveau choix « Énergie » dans les deux fenêtres de la carte : « Solaire et réseau » (comme avant) ou « Surplus solaire seulement ». Rien n'est alors acheté au réseau pour la charge ou la chauffe.
+  - Batterie : elle prend le surplus avant le chauffe-eau, jusqu'à la puissance choisie ; le reste va à l'eau. En dehors du surplus, la batterie alimente la maison comme d'habitude.
+  - Eau : le chauffe-eau prend le surplus avant les batteries, qui ne se vident pas dans le ballon. Le routeur suit le surplus et règle lui-même la puissance ; il garde sa propre limite de température au soleil. Ses plages de chauffe au réseau sont bloquées pendant ce temps, sauf pour l'hygiène.
+  - Les deux demandés ensemble : la batterie d'abord, puis l'eau.
+  - Arrêt au niveau ou à la température voulus, et au plus tard au coucher du soleil. Une demande faite la nuit part au lever du soleil.
+- Actions `force_charge` et `force_heating` : nouveau champ facultatif `solar_only`. Sans lui, rien ne change pour vos automatisations.
+- Rien à nettoyer : aucune entité ni aucun réglage n'est retiré. Une demande en cours pendant la mise à jour continue comme avant.
+
 ## 1.6.2 – 26/12/2026
 
 - **Correction : recharge de nuit refusée à tort.** SEE comptait comme usure le « coût de stockage » de la Rentabilité solaire. Après 30 jours de mesures, ce coût suit l'usage réel et bondit quand la batterie sert peu : aucune recharge en heures creuses ne paraissait plus rentable, et la batterie servait encore moins. SEE lit maintenant l'**usure par kWh restitué** (`cycle_wear`), qui ne dépend que du prix, de la capacité et des cycles garantis.

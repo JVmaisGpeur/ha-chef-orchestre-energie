@@ -78,6 +78,7 @@ SCHEMA_FORCE_CHARGE = vol.Schema(
         vol.Required("target_soc"): vol.All(vol.Coerce(float), vol.Range(min=10, max=100)),
         vol.Optional("at"): cv.datetime,
         vol.Optional("power_w"): FORCE_POWER,
+        vol.Optional("solar_only", default=False): cv.boolean,  # v1.7.0
     }
 )
 SCHEMA_FORCE_HEATING = vol.Schema(
@@ -87,6 +88,7 @@ SCHEMA_FORCE_HEATING = vol.Schema(
         vol.Required("temperature"): vol.All(vol.Coerce(float), vol.Range(min=WATER_MIN_C, max=WATER_MAX_C)),
         vol.Optional("at"): cv.datetime,
         vol.Optional("power_w"): FORCE_POWER,
+        vol.Optional("solar_only", default=False): cv.boolean,  # v1.7.0
     }
 )
 SCHEMA_CANCEL_FORCING = vol.Schema(
@@ -193,12 +195,15 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
     # v1.6.0 : « Charger la batterie », « Chauffer l'eau » et appareils montrés dans les flux
     async def _force_charge(call: ServiceCall) -> None:
         for orch in _targets(hass, call):
-            await orch.async_force_charge(call.data["target_soc"], call.data.get("at"), call.data.get("power_w"))
+            await orch.async_force_charge(
+                call.data["target_soc"], call.data.get("at"), call.data.get("power_w"), call.data["solar_only"]
+            )
 
     async def _force_heating(call: ServiceCall) -> None:
         for orch in _targets(hass, call):
             await orch.async_force_heating(
-                call.data["temperature"], call.data.get("at"), call.data.get("power_w"), call.data.get("device_id")
+                call.data["temperature"], call.data.get("at"), call.data.get("power_w"), call.data.get("device_id"),
+                call.data["solar_only"],
             )
 
     async def _cancel_forcing(call: ServiceCall) -> None:

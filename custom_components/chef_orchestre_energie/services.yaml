@@ -125,6 +125,11 @@ force_charge:
           step: 50
           mode: box
           unit_of_measurement: W
+    solar_only:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 force_heating:
   fields:
@@ -159,6 +164,11 @@ force_heating:
           step: 50
           mode: box
           unit_of_measurement: W
+    solar_only:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 cancel_forcing:
   fields:

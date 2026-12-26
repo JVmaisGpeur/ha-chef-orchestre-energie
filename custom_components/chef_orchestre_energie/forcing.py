@@ -4,6 +4,9 @@
 départ, puissance). SEE tient l'heure de départ et l'arrêt : ils survivent à la fermeture
 de la carte et à un redémarrage. La limite du contrat, les limites des batteries et le
 thermostat du ballon restent au-dessus.
+
+v1.7.0 : « surplus solaire seulement ». Rien n'est acheté au réseau pour la charge ou la
+chauffe ; elle passe avant l'autre usage du surplus et s'arrête au coucher du soleil.
 """
 
 from __future__ import annotations
@@ -17,6 +20,10 @@ KINDS = (BATTERY, WATER)
 LATE_MAX = timedelta(hours=2)  # départ manqué de plus de 2 h : abandonné
 PAST_OK = timedelta(minutes=5)  # heure saisie à l'instant
 AHEAD_MAX = timedelta(days=7)
+SOLAR_LATE_MAX = timedelta(hours=24)  # v1.7.0 : demandé le soir, « surplus solaire » attend le lever du soleil
+SOLAR_RUN_MAX = timedelta(hours=18)  # le coucher du soleil arrête avant
+GIVE_BACK = timedelta(minutes=5)  # surplus laissé par le ballon : rendu aux batteries
+SURPLUS_W = 200.0  # surplus que le ballon devrait prendre
 RUN_MAX = {BATTERY: timedelta(hours=24), WATER: timedelta(hours=8)}
 MUTE_MAX = timedelta(minutes=10)  # sonde ou batterie muette : on ne force pas à l'aveugle
 IDLE_MAX = timedelta(minutes=20)  # ballon qui ne prend plus rien : son thermostat a coupé
@@ -30,6 +37,8 @@ LEVEL_NEAR = 2.0  # une batterie du groupe peut finir un peu avant les autres
 WAIT, RUN, PAUSE, STOP = "wait", "run", "pause", "stop"
 # Raisons de fin
 DONE, MISSED, MUTE, THERMOSTAT, TOO_LONG = "done", "missed", "mute", "thermostat", "too_long"
+NO_SUN, NOT_TAKEN = "no_sun", "not_taken"  # v1.7.0 : soleil couché, surplus que le ballon ne prend plus
+QUIET = (DONE, NO_SUN, NOT_TAKEN)  # fins normales : montrées dans la carte, sans notification
 
 
 @dataclass
@@ -39,6 +48,7 @@ class Force:
     at: datetime
     power_w: float | None = None  # None : pleine puissance
     device: str | None = None  # routeur, pour l'eau
+    solar: bool = False  # v1.7.0 : avec le surplus solaire seulement
     started: datetime | None = None
     mute_since: datetime | None = None
     idle_since: datetime | None = None
@@ -57,6 +67,7 @@ class Force:
                 power_w=float(data["power_w"]) if data.get("power_w") else None,
                 device=data.get("device"),
                 started=datetime.fromisoformat(started) if started else None,
+                solar=bool(data.get("solar")),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -69,6 +80,7 @@ class Force:
             "power_w": self.power_w,
             "device": self.device,
             "started": self.started.isoformat() if self.started else None,
+            "solar": self.solar,
         }
 
     def public(self) -> dict:
@@ -80,7 +92,12 @@ class Force:
             "device_id": self.device,
             "running": self.started is not None,
             "paused": self.paused,
+            "solar": self.solar,
         }
+
+    def gives_back(self, now: datetime) -> bool:
+        """Le ballon laisse le surplus depuis 5 minutes : les batteries peuvent le reprendre."""
+        return self.idle_since is not None and now - self.idle_since >= GIVE_BACK
 
     def step(
         self,
@@ -90,17 +107,20 @@ class Force:
         ready: bool = True,
         draw_w: float | None = None,
         over_limit: bool = False,
+        sun: bool = True,
+        refused: bool = False,
     ) -> tuple[str, str | None]:
         """(décision, raison de fin).
 
         value : niveau ou température lus ; ready : l'appareil peut être commandé ;
-        draw_w : puissance prise par le ballon ou la batterie ; over_limit : la maison dépasse la limite."""
+        draw_w : puissance prise par le ballon ou la batterie ; over_limit : la maison dépasse la limite ;
+        sun : le soleil est levé ; refused : le ballon ne prend pas le surplus disponible."""
         if self.started is None:
             if now < self.at:
                 return WAIT, None
-            if now - self.at > LATE_MAX:
+            if now - self.at > (SOLAR_LATE_MAX if self.solar else LATE_MAX):
                 return STOP, MISSED
-            if not ready or value is None:
+            if not ready or value is None or (self.solar and not sun):
                 return WAIT, None
             self.started = now
         if value is None:
@@ -111,6 +131,17 @@ class Force:
         self.mute_since = None
         if value >= self.target - (LEVEL_TOLERANCE if self.kind == BATTERY else 0.0):
             return STOP, DONE
+        if self.solar:
+            # Peu de soleil n'est pas une panne : ni limite du contrat ni thermostat déduit de la puissance
+            self.paused = False
+            if not sun:
+                return STOP, NO_SUN
+            if now - self.started >= SOLAR_RUN_MAX:
+                return STOP, TOO_LONG
+            self.idle_since = (self.idle_since or now) if refused else None
+            if self.idle_since is not None and now - self.idle_since >= IDLE_MAX:
+                return STOP, NOT_TAKEN
+            return RUN, None
         if now - self.started >= RUN_MAX[self.kind]:
             return STOP, TOO_LONG
         self.paused = over_limit

@@ -996,7 +996,7 @@
     },
     "force_charge": {
       "name": "Charger la batterie",
-      "description": "Charge la batterie au réseau jusqu'au niveau voulu, avant la gestion automatique. La puissance souscrite et les limites de la batterie restent respectées.",
+      "description": "Charge la batterie jusqu'au niveau voulu, avant la gestion automatique : au réseau, ou avec le surplus solaire seulement. La puissance souscrite et les limites de la batterie restent respectées.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",
@@ -1013,12 +1013,16 @@
         "power_w": {
           "name": "Puissance",
           "description": "Puissance de charge en watts. Vide : pleine puissance. Demande ha-zendure-solarflow-local 1.6.0."
+        },
+        "solar_only": {
+          "name": "Surplus solaire seulement",
+          "description": "Rien n'est acheté au réseau pour cette charge. La batterie prend le surplus avant le chauffe-eau, jusqu'à la puissance choisie. Arrêt au plus tard au coucher du soleil ; demandée la nuit, elle part au lever du soleil."
         }
       }
     },
     "force_heating": {
       "name": "Chauffer l'eau",
-      "description": "Met le chauffe-eau en marche forcée jusqu'à la température voulue, avant la gestion automatique. La chauffe attend si la puissance souscrite est presque atteinte.",
+      "description": "Chauffe l'eau jusqu'à la température voulue, avant la gestion automatique : à la puissance choisie, ou avec le surplus solaire seulement. La chauffe attend si la puissance souscrite est presque atteinte.",
       "fields": {
         "config_entry_id": {
           "name": "Instance",
@@ -1039,6 +1043,10 @@
         "power_w": {
           "name": "Puissance",
           "description": "Puissance de chauffe approximative en watts. Vide : pleine puissance. Le réglage du routeur est remis à sa valeur d'origine ensuite."
+        },
+        "solar_only": {
+          "name": "Surplus solaire seulement",
+          "description": "Rien n'est acheté au réseau pour cette chauffe. Le chauffe-eau prend le surplus avant les batteries, et le routeur règle lui-même la puissance. Arrêt au plus tard au coucher du soleil, ou à la limite solaire du routeur ; demandée la nuit, elle part au lever du soleil."
         }
       }
     },

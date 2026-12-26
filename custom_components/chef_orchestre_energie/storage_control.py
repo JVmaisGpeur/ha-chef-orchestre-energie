@@ -202,8 +202,8 @@ class StorageMixin:
         """Montre la charge demandée dans le plan, avec sa fin et son coût."""
         force = self.forces.get(BATTERY)
         plan.forced = None
-        if force is None or not plan.steps:
-            return
+        if force is None or force.solar or not plan.steps:
+            return  # surplus solaire : rien n'est acheté, le plan ne change pas
         top = self._physical_charge_w or battery.max_charge_w
         running = self.force_state.get(BATTERY) == RUN
         plan.forced = apply_full_charge(
@@ -300,8 +300,10 @@ class StorageMixin:
     def force_level_max(self) -> float:
         return self.user_soc.get("max") or LEVEL_FULL
 
-    async def async_force_charge(self, target: float, at: datetime | None = None, power_w: float | None = None) -> None:
-        """« Charger la batterie » : prioritaire, jusqu'au niveau voulu."""
+    async def async_force_charge(
+        self, target: float, at: datetime | None = None, power_w: float | None = None, solar: bool = False
+    ) -> None:
+        """« Charger la batterie » : prioritaire, jusqu'au niveau voulu ; solar : avec le surplus seulement."""
         if not self.battery_piloted:
             raise self._refuse("force_needs_battery_control")
         start = self._start_time(at)
@@ -312,7 +314,7 @@ class StorageMixin:
         top = self._entity_max(self.ceiling_entities.get("charge_power_limit")) if self.ceilings_ok else None
         if top is None or (power_w is not None and power_w >= top):
             power_w = None
-        self.forces[BATTERY] = Force(BATTERY, target, start, power_w)
+        self.forces[BATTERY] = Force(BATTERY, target, start, power_w, solar=solar)
         await self._async_force_changed()
 
     def heaters(self) -> list[dict[str, Any]]:
@@ -334,7 +336,8 @@ class StorageMixin:
         return out
 
     async def async_force_heating(
-        self, target: float, at: datetime | None = None, power_w: float | None = None, device_id: str | None = None
+        self, target: float, at: datetime | None = None, power_w: float | None = None, device_id: str | None = None,
+        solar: bool = False,
     ) -> None:
         """« Chauffer l'eau » : prioritaire, jusqu'à la température voulue."""
         heaters = self.heaters()
@@ -350,10 +353,11 @@ class StorageMixin:
         start = self._start_time(at)
         if start <= dt_util.now() and heater["temperature"] >= target:
             raise self._refuse("force_already_there")
-        if not heater["power_adjustable"] or forcing.opening_for(power_w, heater["power_w"]) is None:
+        # Surplus solaire : le routeur suit lui-même le surplus, aucune puissance à régler
+        if solar or not heater["power_adjustable"] or forcing.opening_for(power_w, heater["power_w"]) is None:
             power_w = None
         old = self.forces.get(WATER)
-        self.forces[WATER] = Force(WATER, float(target), start, power_w, heater["device_id"])
+        self.forces[WATER] = Force(WATER, float(target), start, power_w, heater["device_id"], solar=solar)
         if old is not None and old.device in self.opening_memo:
             await self._async_restore_opening(old.device)
         await self._async_force_changed()
@@ -368,6 +372,25 @@ class StorageMixin:
         await self.async_update_plan()
 
     # ------------------------------------------------------------ forçages : suivi
+    def _sun_up(self) -> bool:
+        from homeassistant.helpers.sun import is_up
+
+        return bool(is_up(self.hass))
+
+    def _surplus_refused(self, dev: str) -> bool:
+        """v1.7.0 : du surplus attend et le ballon ne le prend pas (thermostat, limite du routeur, planning)."""
+        dec = self.router_decisions.get(dev)
+        if dec is None or not dec.solar:
+            return False
+        ents = self.router_entities.get(dev, {})
+        if src.state_str(self.hass, ents.get("status")) == "solar_target":
+            return True
+        draw, grid = src.power_w(self.hass, ents.get("routed_power")), self.board_power_w
+        if draw is None or grid is None:
+            return False
+        charge = src.state_float(self.hass, self.battery_entities.get("battery_power")) or 0.0
+        return draw < forcing.IDLE_W and max(0.0, -grid) + max(0.0, charge) > forcing.SURPLUS_W
+
     def _water_ready(self, dev: str | None) -> bool:
         ents = self.router_entities.get(dev or "", {})
         connected = src.state_str(self.hass, ents.get("connected"))
@@ -392,7 +415,10 @@ class StorageMixin:
                     changed = True
                     continue
                 power = src.state_float(self.hass, self.battery_entities.get("battery_power"))
-                state, reason = force.step(now, self.battery_soc, ready=self.sources_ok, draw_w=power)
+                state, reason = force.step(
+                    now, self.battery_soc, ready=self.sources_ok, draw_w=power,
+                    sun=not force.solar or self._sun_up(),
+                )
             else:
                 dev = force.device or ""
                 if not (self.auto_control and self.router_control.get(dev, False)):
@@ -407,7 +433,9 @@ class StorageMixin:
                     src.state_float(self.hass, ents.get("water_temperature")) if ready else None,
                     ready=ready,
                     draw_w=src.power_w(self.hass, ents.get("routed_power")),
-                    over_limit=self._heater_waits(dev, heater, force.paused),
+                    over_limit=not force.solar and self._heater_waits(dev, heater, force.paused),
+                    sun=not force.solar or self._sun_up(),
+                    refused=force.solar and self._surplus_refused(dev),
                 )
             if state == STOP:
                 await self._async_end_force(kind, reason)
@@ -424,8 +452,10 @@ class StorageMixin:
         self.force_state.pop(kind, None)
         if force is None:
             return
-        self.force_last[kind] = {"reason": reason or "cancelled", "at": dt_util.now().isoformat(), "target": force.target}
-        if reason not in (None, forcing.DONE):
+        self.force_last[kind] = {
+            "reason": reason or "cancelled", "at": dt_util.now().isoformat(), "target": force.target, "solar": force.solar,
+        }
+        if reason is not None and reason not in forcing.QUIET:
             self._force_notes.append((kind, reason))
         if kind == WATER and force.device:
             await self._async_restore_opening(force.device)
@@ -440,9 +470,24 @@ class StorageMixin:
             suffix = "" if key == forcing.THERMOSTAT else f"_{kind}"
             await self._async_send(f"notify_force_{key}{suffix}", {})
 
+    def _running(self, kind: str, solar: bool) -> Force | None:
+        force = self.forces.get(kind)
+        return force if force is not None and force.solar == solar and self.force_state.get(kind) == RUN else None
+
     @property
     def battery_forced(self) -> Force | None:
-        return self.forces.get(BATTERY) if self.force_state.get(BATTERY) == RUN else None
+        """Charge demandée en cours, réseau compris."""
+        return self._running(BATTERY, False)
+
+    @property
+    def battery_solar(self) -> Force | None:
+        """v1.7.0 : charge demandée en cours, avec le surplus solaire seulement."""
+        return self._running(BATTERY, True)
+
+    def water_solar(self, dev: str) -> Force | None:
+        """v1.7.0 : chauffe demandée en cours pour ce routeur, avec le surplus solaire seulement."""
+        force = self._running(WATER, True)
+        return force if force is not None and force.device == dev else None
 
     def _water_decision(self, dev: str) -> RouterDecision | None:
         """Consigne du routeur pendant « Chauffer l'eau » ; None : gestion automatique."""
@@ -452,6 +497,8 @@ class StorageMixin:
             return None
         if state == PAUSE:
             return RouterDecision(True, R_FORCED_PAUSE)
+        if force.solar:
+            return None  # décidé avec le surplus : router_logic.solar_request
         # Les batteries ne paient pas la chauffe : déjà fait si le ballon est un appareil exclu
         excluded = any(
             l.get(LOAD_ROUTER) == dev and not l.get(LOAD_BATTERY, True) for l in self.cfg.get(CONF_LOADS) or []
@@ -521,6 +568,7 @@ class StorageMixin:
                 "level_reached": self.level_hold,
                 "below_min": self.below_min,
                 "force_level_max": self.force_level_max,
+                "sun_up": self._sun_up(),  # v1.7.0
                 "contract_guard": self.peak_state,
                 "contract_limit": self.peak_written if self.peak_state == "on" else None,
                 "power_min_available": all(k in self.min_entities for k in POWER_MIN_KEYS),

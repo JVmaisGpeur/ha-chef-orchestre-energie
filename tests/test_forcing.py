@@ -102,3 +102,38 @@ def test_heure_de_depart():
     for faux in (T0 - 10 * MIN, T0 + timedelta(days=8)):
         with pytest.raises(ValueError):
             F.check_start(faux, T0)
+
+
+# ---------------------------------------------------------------- v1.7.0 : surplus solaire seulement
+def test_surplus_attend_le_lever_et_s_arrete_au_coucher():
+    f = bat(solar=True)
+    assert f.step(T0, 40, sun=False) == (F.WAIT, None)
+    assert f.step(T0 + 900 * MIN, 40, sun=False) == (F.WAIT, None)  # demandé le soir : gardé toute la nuit
+    assert f.step(T0 + 1000 * MIN, 40, sun=True) == (F.RUN, None)
+    assert f.step(T0 + 1300 * MIN, 60, sun=False) == (F.STOP, F.NO_SUN)
+    assert bat(solar=True).step(T0 + 25 * 60 * MIN, 40, sun=True) == (F.STOP, F.MISSED)
+    assert bat(solar=True).step(T0, 80) == (F.STOP, F.DONE)
+
+
+def test_surplus_les_nuages_ne_terminent_rien():
+    f, g = bat(solar=True), eau(solar=True)
+    for m in range(0, 120, 5):
+        assert f.step(T0 + m * MIN, 79, draw_w=0) == (F.RUN, None)  # près du but, sans soleil
+        assert g.step(T0 + m * MIN, 40, draw_w=0, over_limit=True) == (F.RUN, None) and not g.paused
+
+
+def test_surplus_que_le_ballon_ne_prend_pas():
+    f = eau(solar=True)
+    f.step(T0, 40, refused=True)
+    assert not f.gives_back(T0 + 4 * MIN) and f.gives_back(T0 + 5 * MIN)
+    assert f.step(T0 + 10 * MIN, 40) == (F.RUN, None) and not f.gives_back(T0 + 10 * MIN)
+    f.step(T0 + 11 * MIN, 40, refused=True)
+    assert f.step(T0 + 31 * MIN, 40, refused=True) == (F.STOP, F.NOT_TAKEN)
+
+
+def test_surplus_garde_au_redemarrage_et_absent_des_anciennes_donnees():
+    f = F.Force.load(eau(solar=True).dump())
+    assert f.solar and f.public()["solar"]
+    ancien = bat().dump()
+    ancien.pop("solar")  # écrit par la 1.6.x
+    assert F.Force.load(ancien).solar is False

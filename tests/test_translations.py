@@ -137,7 +137,8 @@ def test_carte_energie_coherente():
     assert sent <= shown, sent - shown
     assert {"forced_heat", "forced_pause"} <= shown
     reasons = set(re.findall(r"(\w+): \"", fr.split("reasons: {")[1].split("}")[0]))
-    assert {forcing.DONE, forcing.MISSED, forcing.MUTE, forcing.THERMOSTAT, forcing.TOO_LONG, "cancelled"} == reasons
+    assert {forcing.DONE, forcing.MISSED, forcing.MUTE, forcing.THERMOSTAT, forcing.TOO_LONG, forcing.NO_SUN,
+            forcing.NOT_TAKEN, "cancelled"} == reasons
     # Chaque réglage lu et chaque service appelé existent dans l'intégration
     strings = json.loads((BASE / "strings.json").read_text(encoding="utf-8"))
     for key in re.findall(r'\w\w: "(\w+)"', js.split("const FIELDS = {")[1].split("}")[0]):

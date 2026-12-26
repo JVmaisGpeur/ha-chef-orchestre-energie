@@ -154,6 +154,7 @@ from .router_logic import (
     combine,
     next_on_slot,
     on_slot_outlook,
+    solar_request,
 )
 from .planner import (
     MODE_GRID_CHARGE,
@@ -1558,12 +1559,16 @@ class Orchestrator(StorageMixin, PrecisionMixin):
             return
         force = self.battery_forced  # v1.6.0 : « Charger la batterie », prioritaire
         blind = plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED)
-        if blind and force is None and not self.force_return:
+        sunny = self.battery_solar  # v1.7.0 : surplus solaire seulement
+        if blind and force is None and sunny is None and not self.force_return:
             return  # aucune commande : la batterie garde son dernier mode
         # Charge demandée finie sans plan : pas de recharge réseau qui continue toute seule
         mode = MODE_SMART if blind and force is None else plan.mode_at(now)
         if self.fc_action == ACTION_NOW or force is not None:
             mode = MODE_GRID_CHARGE  # charge complète demandée tout de suite (N3)
+            sunny = None
+        elif sunny is not None and (blind or mode in (None, MODE_OFF, MODE_GRID_CHARGE)):
+            mode = MODE_SMART_CHARGE  # stocke le surplus, n'achète rien ; ailleurs, le plan décide de la décharge
         if mode is None:
             return
         if mode == MODE_OFF and self.calibrating_units:
@@ -1580,6 +1585,7 @@ class Orchestrator(StorageMixin, PrecisionMixin):
                 self._charging_night = night
         elif (
             plan.state == PLAN_CHARGE
+            and sunny is None
             and night is not None
             and self._charging_night == night
             and plan.window_start <= now < plan.window_end
@@ -1803,6 +1809,8 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         maxd = self._entity_max(self.ceiling_entities.get("discharge_power_limit"))
         self.excluded_w = self._excluded_power_w()
         lv, force, hold = self.levels, self.battery_forced, self._update_level_hold()
+        if force is None and self._battery_mode != MODE_GRID_CHARGE:
+            force = self.battery_solar  # v1.7.0 : même règle, puissance choisie avant toute autre limite
         try:
             if maxc is not None:
                 value = maxc if ceiling is None else min(maxc, ceiling)
@@ -1919,6 +1927,11 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         full = (missing is not None and missing <= 0.05) or self.level_hold
         if self.below_min:
             priority, full, self.router_spare = "battery_first", False, None
+        # v1.7.0 : batterie demandée au surplus solaire, elle passe avant l'eau jusqu'à la puissance choisie
+        sun_bat = self.battery_solar
+        if sun_bat is not None:
+            priority, self.router_spare = "battery_first", None
+            maxc = min(maxc, sun_bat.power_w or maxc)
         status = []
         for r in self.routers:
             dev = r["device_id"]
@@ -1954,28 +1967,34 @@ class Orchestrator(StorageMixin, PrecisionMixin):
                     await self._async_apply_opening(dev)
                 await self._async_router_apply(dev, asked, now)
             elif piloted:
-                dec = self.router_logic.setdefault(dev, RouterLogic()).step(
-                    RouterInputs(
-                        now=now,
-                        priority=priority,
-                        routed_w=routed,
-                        load_w=load_w,
-                        target_reached=reached,
-                        on_slot=on_slot,
-                        battery_w=bat_w,
-                        max_charge_w=maxc,
-                        all_full=full,
-                        grid_export=grid is not None and grid < -30,
-                        soc=soc,
-                        summer_soc=float(self.cfg[CONF_SUMMER_SOC]),
-                        batteries_sun_ok=surplus is not None and surplus >= range_kwh,
-                        ballon_sun_ok=ballon_sun_ok,
-                        force_heat=force_heat,
-                        slot_shifted=shifted,
-                        hygiene_due=hygiene,
-                        spare_kwh=self.router_spare,
-                    )
+                logic = self.router_logic.setdefault(dev, RouterLogic())
+                inputs = RouterInputs(
+                    now=now,
+                    priority=priority,
+                    routed_w=routed,
+                    load_w=load_w,
+                    target_reached=reached,
+                    on_slot=on_slot,
+                    battery_w=bat_w,
+                    max_charge_w=maxc,
+                    all_full=full,
+                    grid_export=grid is not None and grid < -30,
+                    soc=soc,
+                    summer_soc=float(self.cfg[CONF_SUMMER_SOC]),
+                    batteries_sun_ok=surplus is not None and surplus >= range_kwh,
+                    ballon_sun_ok=ballon_sun_ok,
+                    force_heat=force_heat,
+                    slot_shifted=shifted,
+                    hygiene_due=hygiene,
+                    spare_kwh=self.router_spare,
                 )
+                water = self.water_solar(dev)
+                if water is not None:  # v1.7.0
+                    dec = solar_request(
+                        logic, inputs, self.below_min or sun_bat is not None, water.gives_back(now)
+                    )
+                else:
+                    dec = logic.step(inputs)
                 self.router_decisions[dev] = dec
                 reason = dec.reason
                 await self._async_router_apply(dev, dec, now)
@@ -2177,11 +2196,11 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         par le Chef ; le routeur garde sa température de sécurité.
         """
         sent = self._router_sent.get(dev)
-        if not dec.lock and not dec.force:
+        if not dec.lock and not dec.force and not dec.solar:
             if sent:
                 await self._async_release_routers([dev], reset_logic=False)
             return
-        mode = "forced" if dec.force else "off"
+        mode = "forced" if dec.force else "solar" if dec.solar else "off"
         if dev in self._old_name_routers:
             # Le routeur refuse un autre nom tant que l'ancien tient (30 min) : il est rendu d'abord
             self._old_name_routers.discard(dev)

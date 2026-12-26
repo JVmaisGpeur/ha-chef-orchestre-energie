@@ -70,6 +70,7 @@ def see(sc, **values):
         calibrating_units, fc_action, plan, _battery_mode = [], None, None, None
         reserve_soc, subscribed_kva = 40.0, 6
         user_soc = {"min": 5, "max": 100}
+        soleil = True
 
         def __init__(self):
             self.hass = Hass()
@@ -82,6 +83,7 @@ def see(sc, **values):
             self.router_entities = {"r1": {
                 "connected": "conn", "water_temperature": "temp", "routed_power": "routed", "force_opening": OUV}}
             self._store = types.SimpleNamespace(async_save=self._async_save)
+            self.router_decisions = {}
             self._storage_init()
             self.peak_entity = CONTRAT
             self.min_entities = {"charge_power_min": MINC, "discharge_power_min": "min_decharge"}
@@ -91,6 +93,9 @@ def see(sc, **values):
 
         async def _async_save(self, data):
             self.saved += 1
+
+        def _sun_up(self):
+            return self.soleil
 
         def _dump(self):
             return self._storage_dump()
@@ -363,3 +368,42 @@ def test_retour_note_apres_une_charge_commencee(sc):
     p = see(sc)
     p._storage_restore(o._storage_dump())
     assert p.force_return is True
+
+
+# ---------------------------------------------------------------- v1.7.0 : surplus solaire seulement
+def test_batterie_au_surplus(sc):
+    o = see(sc)
+    run(o.async_force_charge(80, power_w=1000, solar=True))
+    assert o.battery_forced is None and o.battery_solar.power_w == 1000  # jamais de charge réseau
+    assert o.storage_attributes()["forcing"]["battery"]["solar"]
+    o.soleil = False
+    assert run(o._async_step_forces(clock(120))) and not o.forces
+    assert o.force_last["battery"]["reason"] == "no_sun"
+    run(o._async_notify_forces())
+    assert o.sent == []  # fin normale : montrée dans la carte
+
+
+def test_eau_au_surplus(sc):
+    o = see(sc, routed=0, tableau=5900)
+    run(o.async_force_heating(50, power_w=1000, solar=True))
+    # ni marche forcée, ni puissance écrite, ni pause pour la limite du contrat
+    assert o.forces["water"].power_w is None and o._water_decision("r1") is None
+    assert o.water_solar("r1") is not None and o.water_solar("r2") is None
+    run(o._async_apply_opening("r1"))
+    assert o.hass.calls == []
+
+
+def test_eau_au_surplus_le_ballon_ne_prend_plus_rien(sc):
+    o = see(sc, routed=0, tableau=-800)
+    run(o.async_force_heating(50, solar=True))
+    regle = importlib.import_module("coe_pkg.router_logic")
+    o.router_decisions["r1"] = regle.RouterDecision(True, regle.R_LOCKED)
+    assert not o._surplus_refused("r1")  # bloqué par SEE : ce n'est pas un refus
+    o.router_decisions["r1"] = regle.RouterDecision(False, regle.R_SUN, solar=True)
+    assert o._surplus_refused("r1")
+    o.hass.values["tableau"] = 300  # pas de surplus : rien à prendre
+    assert not o._surplus_refused("r1")
+    o.hass.values["pbat"] = 700  # surplus repris par les batteries : toujours refusé par le ballon
+    run(o._async_step_forces(clock(10)))
+    run(o._async_step_forces(clock(30)))
+    assert not o.forces and o.force_last["water"]["reason"] == "not_taken"

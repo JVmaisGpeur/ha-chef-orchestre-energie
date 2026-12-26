@@ -806,6 +806,33 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
     assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1500
     assert orch.force_last["water"]["reason"] == "done"
 
+    # v1.7.0 : surplus solaire seulement, jamais de charge réseau ni de marche forcée
+    orch._sun_up = lambda: True
+    hass.states.async_set("sensor.routeur_test_water_temperature", "35", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.batterie_test_electric_level", "50", {"unit_of_measurement": "%"})
+    await hass.services.async_call(
+        DOMAIN, "force_charge", {"target_soc": 80, "power_w": 1000, "solar_only": True}, blocking=True)
+    await hass.async_block_till_done()
+    assert modes[-1].data["option"] == "smart_charge"
+    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1000
+    assert hass.states.get(ent["night_plan"]).attributes["forcing"]["battery"]["solar"]
+    await hass.services.async_call(DOMAIN, "cancel_forcing", {"what": "battery"}, blocking=True)
+    await hass.async_block_till_done()
+    assert modes[-1].data["option"] == "smart"
+    ouvertures = len(ecrit("number.routeur_test_force_opening"))
+    await hass.services.async_call(
+        DOMAIN, "force_heating", {"temperature": 50, "power_w": 1000, "solar_only": True}, blocking=True)
+    await hass.async_block_till_done()
+    assert routeur[-1].data["mode"] == "solar"
+    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 0  # l'eau passe avant la batterie
+    assert len(ecrit("number.routeur_test_force_opening")) == ouvertures
+    orch._sun_up = lambda: False  # coucher du soleil : la gestion automatique reprend
+    await orch._control_tick()
+    await hass.async_block_till_done()
+    assert not orch.forces and routeur[-1].data["mode"] == "off"
+    assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1500
+    assert orch.force_last["water"]["reason"] == "no_sun"
+
     await hass.services.async_call(DOMAIN, "set_card_devices", {"devices": ["sensor.puissance_tableau"]}, blocking=True)
     assert orch.card_devices == ["sensor.puissance_tableau"]
     # Intégration arrêtée : la limite posée au compteur est retirée
