@@ -815,7 +815,9 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert modes[-1].data["option"] == "smart_charge"
     assert ecrit("number.batterie_test_charge_power_limit")[-1] == 1000
-    assert hass.states.get(ent["night_plan"]).attributes["forcing"]["battery"]["solar"]
+    attrs = hass.states.get(ent["night_plan"]).attributes
+    assert attrs["forcing"]["battery"]["solar"]
+    assert attrs["router_priority"] == "battery_first" and attrs["routers"]  # v1.7.1 : lus par la carte
     await hass.services.async_call(DOMAIN, "cancel_forcing", {"what": "battery"}, blocking=True)
     await hass.async_block_till_done()
     assert modes[-1].data["option"] == "smart"

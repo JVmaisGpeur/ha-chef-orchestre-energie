@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1 – 26/12/2026
+
+- **Fenêtre « Charger la batterie » plus simple.** Le choix « Énergie » (« Solaire et réseau » ou « Surplus solaire seulement ») n'y est plus affiché quand les batteries passent avant le routeur : elles prennent déjà le surplus en premier, sans rien demander. Il reste affiché avec le réglage « Routeur d'abord », où il fait passer la batterie avant l'eau pour une fois.
+- La fenêtre « Chauffer l'eau » ne change pas.
+- L'action `force_charge` garde son champ facultatif `solar_only` : vos automatisations continuent de fonctionner. Une charge au surplus en cours pendant la mise à jour va à son terme et peut toujours être arrêtée depuis la carte.
+- Rien à nettoyer : aucune entité ni aucun réglage n'est retiré.
+
 ## 1.7.0 – 26/12/2026
 
 - **« Charger la batterie » et « Chauffer l'eau » avec le surplus solaire seulement.** Un nouveau choix « Énergie » dans les deux fenêtres de la carte : « Solaire et réseau » (comme avant) ou « Surplus solaire seulement ». Rien n'est alors acheté au réseau pour la charge ou la chauffe.

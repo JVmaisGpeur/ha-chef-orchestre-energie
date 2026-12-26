@@ -843,6 +843,10 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
       why: !h?.controlled ? t.eau.off : x?.online === false ? t.offline : num(h.temperature) === null ? t.eau.mute : "",
     });
     F.bat.v = Math.min(F.bat.v, F.bat.hi);
+    /* Batteries d'abord : elles prennent déjà le surplus, le choix ne sert qu'avec « routeur d'abord » */
+    F.bat.src = a.router_priority === "router_first" && !!a.routers?.length;
+    F.eau.src = true;
+    if (!F.bat.src) F.bat.sol = false;
     for (const k of ["bat", "eau"]) {
       const run = (F[k].run = a.forcing?.[FORCE[k].kind] || null);
       const goal = run && `${nf(run.target)} ${FORCE[k].u}`;
@@ -913,7 +917,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     const b = (v, l, on) => `<button role="radio" aria-checked="${on}" data-begin="${v}" data-k="${k}">${l}</button>`;
     const heaters = this._a.heaters || [];
     return `<div class="txt">${k === "eau" && heaters.length > 1 ? `<div class="h" style="margin-top:0">${t.which}</div><div class="pick" role="radiogroup" aria-label="${t.which}">${heaters.map((h) => `<button role="radio" aria-checked="${h.device_id === f.dev}" data-heater="${esc(h.device_id)}" data-k="eau">${esc(h.name)}</button>`).join("")}</div>` : ""}<div class="row"><span>${T.current}</span><span class="val">${f.now === null ? "—" : `${nf(f.now)} ${u}`}</span></div><div class="row"><span>${t.surplus}</span><span class="val">${W(this._sun ?? null)}</span></div>
-<div class="h">${t.source}</div><div class="pick" role="radiogroup" aria-label="${t.source}"><button role="radio" aria-checked="${!f.sol}" data-src="all" data-k="${k}">${t.srcAll}</button><button role="radio" aria-checked="${!!f.sol}" data-src="sun" data-k="${k}">${t.srcSun}</button></div>
+${f.src ? `<div class="h">${t.source}</div><div class="pick" role="radiogroup" aria-label="${t.source}"><button role="radio" aria-checked="${!f.sol}" data-src="all" data-k="${k}">${t.srcAll}</button><button role="radio" aria-checked="${!!f.sol}" data-src="sun" data-k="${k}">${t.srcSun}</button></div>` : ""}
 <div class="h">${t.start}</div><div class="pick" role="radiogroup" aria-label="${t.start}">${b("now", t.now, f.begin === "now")}${cheap ? b("cheap", t.cheap, f.begin === "cheap") : ""}${b("60", t.inH(1), false)}${b("120", t.inH(2), false)}<input type="time" data-time data-k="${k}" aria-label="${t.startTime}" value="${f.begin === "now" ? "" : hh}"></div>
 <div class="h">${T.what}</div><div class="pick" role="radiogroup" aria-label="${T.what}">${F.picks.filter((n) => n <= f.hi).map((n) => `<button role="radio" aria-checked="${n === f.v}" data-lev="${n}" data-k="${k}" ${f.now !== null && f.now >= n ? "disabled" : ""}>${n} ${u}</button>`).join("")}</div>
 <div class="sl"><input type="range" data-rl data-k="${k}" min="${F.lo}" max="${f.hi}" step="1" value="${f.v}" aria-label="${T.what}"><b id="o-v"></b></div>
