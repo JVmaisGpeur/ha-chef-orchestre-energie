@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.2 – non publiée
+## 1.6.2 – 26/12/2026
 
 - **Correction : recharge de nuit refusée à tort.** SEE comptait comme usure le « coût de stockage » de la Rentabilité solaire. Après 30 jours de mesures, ce coût suit l'usage réel et bondit quand la batterie sert peu : aucune recharge en heures creuses ne paraissait plus rentable, et la batterie servait encore moins. SEE lit maintenant l'**usure par kWh restitué** (`cycle_wear`), qui ne dépend que du prix, de la capacité et des cycles garantis.
 - **Demande la Rentabilité solaire 1.0.5.** Avec une version plus ancienne, ou si son capteur manque, la valeur saisie dans Configurer → Économie est utilisée. La marge de prévision, qui tient compte de l'usure, est corrigée du même coup.
