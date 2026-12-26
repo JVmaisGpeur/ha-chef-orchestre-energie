@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.7.0 – non publiée
+## 1.7.0 – 26/12/2026
 
 - **« Charger la batterie » et « Chauffer l'eau » avec le surplus solaire seulement.** Un nouveau choix « Énergie » dans les deux fenêtres de la carte : « Solaire et réseau » (comme avant) ou « Surplus solaire seulement ». Rien n'est alors acheté au réseau pour la charge ou la chauffe.
   - Batterie : elle prend le surplus avant le chauffe-eau, jusqu'à la puissance choisie ; le reste va à l'eau. En dehors du surplus, la batterie alimente la maison comme d'habitude.
