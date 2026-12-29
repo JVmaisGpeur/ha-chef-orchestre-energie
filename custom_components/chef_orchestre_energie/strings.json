@@ -1099,7 +1099,7 @@
         },
         "battery_help": {
           "name": "Solar and batteries",
-          "description": "With the solar surplus and the batteries, down to their minimum level or to the reserve if it is on. Nothing is bought from the grid for the car. Once the batteries reach that level, the car only takes the surplus."
+          "description": "With the solar surplus and the batteries, down to their minimum level or to the reserve if it is on. Apart from short moments while the power adjusts, nothing is bought from the grid for the car. Once the batteries reach that level, the car only takes the surplus."
         }
       }
     },

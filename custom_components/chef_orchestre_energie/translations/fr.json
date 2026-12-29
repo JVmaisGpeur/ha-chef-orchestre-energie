@@ -1099,7 +1099,7 @@
         },
         "battery_help": {
           "name": "Solaire et batteries",
-          "description": "Avec le surplus solaire et les batteries, jusqu'à leur niveau minimum ou jusqu'à la réserve si elle est active. Rien n'est acheté au réseau pour la voiture. Quand les batteries sont à ce niveau, la voiture prend seulement le surplus."
+          "description": "Avec le surplus solaire et les batteries, jusqu'à leur niveau minimum ou jusqu'à la réserve si elle est active. Sauf un court moment quand la puissance s'ajuste, rien n'est acheté au réseau pour la voiture. Quand les batteries sont à ce niveau, la voiture prend seulement le surplus."
         }
       }
     },
