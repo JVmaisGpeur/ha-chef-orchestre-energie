@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 – à publier
+## 1.8.0 – 29/12/2026
 
 - **Nouveau bouton « Charger la voiture »** dans la carte Énergie, sur le modèle de « Chauffer l'eau » : heure de départ, niveau voulu, puissance à la prise. Il apparaît avec le suivi de recharge VE 1.7.0 ou plus récent, quand celui-ci commande une prise. SEE ne lance jamais une charge de lui-même.
 - **« Surplus solaire seulement »** pour la voiture, si sa puissance se règle : SEE suit le soleil, passe la voiture avant la batterie et l'eau, et met en pause quand il n'y a pas assez de surplus. Les batteries ne se vident pas dans la voiture. Un nuage peut faire acheter un peu de courant pendant quelques minutes.
