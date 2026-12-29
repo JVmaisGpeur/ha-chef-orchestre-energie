@@ -222,6 +222,19 @@ def test_limite_du_contrat_baisse_puis_pause(sc):  # noqa: F811
     assert m.noms()[-1] == "start_charge" and not m.o.forces["car"].paused
 
 
+def test_baisse_refusee_puis_reessayee(sc):  # noqa: F811
+    m = Maison(sc)
+    m.conso = 3000.0
+    m.publier()
+    run(m.o.async_force_car(100))
+    m.conso, m.refus = 4300.0, True
+    m.avance(1)
+    assert m.o.car_pilot.power_w == 2000 and m.watts == 2000  # SEE sait que rien n'a baissé
+    m.refus = False
+    m.avance(2)
+    assert m.ordres[-1][1:] == ("set_charge_power", 1100.0) and m.watts == 1100
+
+
 def test_voiture_sans_reglage_de_puissance(sc):  # noqa: F811
     m = Maison(sc, paliers=[])
     with pytest.raises(Exception, match="force_car_no_power"):

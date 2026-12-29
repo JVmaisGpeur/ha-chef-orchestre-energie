@@ -151,9 +151,11 @@ class CarMixin:
         elif action == carcharge.PAUSE_CAR:
             await self._async_car_stop(force, now)
         elif action == carcharge.SET:
+            before = pilot.power_w
             pilot.power_w, pilot.changed = watts, now
+            if not await self._async_ev(EV_POWER, {"entity_id": car["entity_id"], "power": watts}):
+                pilot.power_w = before  # refusé : la voiture prend toujours autant, nouvel essai ensuite
             self._save()
-            await self._async_ev(EV_POWER, {"entity_id": car["entity_id"], "power": watts})
         force.paused = not pilot.on
         return (RUN if pilot.on else PAUSE), None
 
