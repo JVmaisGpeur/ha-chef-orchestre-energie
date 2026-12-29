@@ -927,9 +927,9 @@ async def test_v180_charger_la_voiture(hass: HomeAssistant, hass_storage) -> Non
     await orch._async_control_battery(dt_util.now())
     exclus = [c.data["value"] for c in nombres if c.data["entity_id"] == "number.batterie_test_excluded_power"]
     assert exclus and exclus[-1] == 1100
+    hass.states.async_set("number.batterie_test_excluded_power", "1100", {"max": 12000})
     await hass.services.async_call(DOMAIN, "cancel_forcing", {"what": "car"}, blocking=True)
     await hass.async_block_till_done()
-    hass.states.async_set("number.batterie_test_excluded_power", "1100", {"max": 12000})
     orch.sources_ok = True
     await orch._async_control_battery(dt_util.now())
     exclus = [c.data["value"] for c in nombres if c.data["entity_id"] == "number.batterie_test_excluded_power"]
