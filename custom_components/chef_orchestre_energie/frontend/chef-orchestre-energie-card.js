@@ -149,7 +149,7 @@ const ENERGY_I18N = {
       voi: {
         title: "Charger la voiture", noun: "Charge de la voiture", what: "Niveau de charge voulu", power: "Puissance à la prise", current: "Niveau actuel",
         already: (v) => `La voiture est déjà à ${v} % : choisissez plus haut.`,
-        off: "", mute: "Le suivi de recharge de la voiture ne répond pas.",
+        off: "", mute: "Le suivi de recharge de la voiture ne répond pas.", stop: "Arrêter la charge",
       },
       whichCar: "Voiture",
       unplugged: "La voiture n'est pas notée comme branchée : vérifiez le câble.",
@@ -343,7 +343,7 @@ const ENERGY_I18N = {
       voi: {
         title: "Charge the car", noun: "Car charge", what: "Wanted charge level", power: "Power at the plug", current: "Current level",
         already: (v) => `The car is already at ${v} %: choose higher.`,
-        off: "", mute: "The car's charge tracker is not responding.",
+        off: "", mute: "The car's charge tracker is not responding.", stop: "Stop the charge",
       },
       whichCar: "Car",
       unplugged: "The car is not marked as plugged in: check the cable.",
@@ -903,7 +903,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     const plug = c?.charging ? this._p(this._s(c.entity_id)?.attributes?.plug_power_entity) || 0 : 0;
     Object.assign(f, {
       dev: c?.entity_id, now: num(c?.soc), powers, top: powers.length ? powers[powers.length - 1] : num(c?.power_w), adj: powers.length > 0, src: powers.length > 0,
-      per: num(c?.kwh_per_point), blind: !!c && !c.has_soc, sun: this._sw == null || this._hw == null ? 0 : Math.min(this._sw, sun + plug),
+      hi: FORCE.voi.hi, per: num(c?.kwh_per_point), blind: !!c && !c.has_soc, sun: this._sw == null || this._hw == null ? 0 : Math.min(this._sw, sun + plug),
       warn: c && c.plugged === false ? t.unplugged : "", why: c && !c.online ? t.voi.mute : "",
     });
     if (!f.src) f.sol = false;
@@ -956,7 +956,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     if (f.run) {
       const goal = `${nf(f.run.target)} ${u}`;
       const text = this._dawn(f.run) ? t.sunPlanned(T.noun, goal) : !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? (k === "voi" && f.run.solar ? t.waiting : t.held)(T.noun, goal) : t.active(T.noun, goal);
-      return `<div class="txt"><div>${esc(text)}${f.run.solar && !(k === "voi" && f.run.paused) ? esc(t.withSun) : ""}${f.run.power_now ?? f.run.power_w ? esc(t.withW(W(f.run.power_now ?? f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? t.stop : this._t.cancel}</button>${foot}</div>`;
+      return `<div class="txt"><div>${esc(text)}${f.run.solar && !(k === "voi" && f.run.paused) ? esc(t.withSun) : ""}${(f.run.power_now ?? f.run.power_w) && !(k === "voi" && f.run.solar && f.run.paused) ? esc(t.withW(W(f.run.power_now ?? f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? T.stop || t.stop : this._t.cancel}</button>${foot}</div>`;
     }
     const cheap = f.sol ? null : this._cheap();
     if (f.begin === "cheap" && !cheap) f.begin = "now";
