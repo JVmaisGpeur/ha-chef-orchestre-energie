@@ -155,7 +155,10 @@ const ENERGY_I18N = {
       unplugged: "La voiture n'est pas notée comme branchée : vérifiez le câble.",
       noLevel: "Niveau de la batterie inconnu : seule une charge complète est possible.",
       carSun: (s, v, k) => `${s}, jusqu'à ${v} % avec le surplus solaire${k ? ` (environ ${k} kWh)` : ""}. La voiture passe avant la batterie et l'eau.`,
-      carHelp: "Les batteries aident tant que le soleil prévu les remplit de nouveau avant ce soir. Sinon, la voiture prend seulement le surplus.",
+      carHelp: (s, v, k) => `${s}, jusqu'à ${v} % avec le solaire et les batteries${k ? ` (environ ${k} kWh)` : ""}. Les batteries aident jusqu'à leur niveau minimum, ou jusqu'à la réserve si elle est active.`,
+      carHelpWait: "Ensuite, la voiture prend seulement le surplus solaire, et s'arrête s'il n'y a plus de soleil.",
+      withHelp: ", avec le solaire et les batteries",
+      waitHelp: (n, v) => `${n} en attente du soleil ou des batteries. Elle partira seule, jusqu'à ${v}`,
       helped: "Les batteries aident en ce moment.",
       carWait: "SEE règle la puissance selon le soleil et met en pause s'il n'y en a pas assez. Un nuage peut faire acheter un peu de courant pendant quelques minutes.",
       waitSun: (v) => `Attend le soleil : ${v}`,
@@ -352,7 +355,10 @@ const ENERGY_I18N = {
       unplugged: "The car is not marked as plugged in: check the cable.",
       noLevel: "Battery level unknown: only a full charge is possible.",
       carSun: (s, v, k) => `${s}, up to ${v} % with the solar surplus${k ? ` (about ${k} kWh)` : ""}. The car goes before the battery and the water.`,
-      carHelp: "The batteries help as long as the expected sun fills them again before tonight. Otherwise, the car only takes the surplus.",
+      carHelp: (s, v, k) => `${s}, up to ${v} % with solar and the batteries${k ? ` (about ${k} kWh)` : ""}. The batteries help down to their minimum level, or to the reserve if it is on.`,
+      carHelpWait: "After that, the car only takes the solar surplus, and stops when there is no more sun.",
+      withHelp: ", with solar and the batteries",
+      waitHelp: (n, v) => `${n} waiting for the sun or the batteries. It will start on its own, up to ${v}`,
       helped: "The batteries are helping right now.",
       carWait: "SEE sets the power to follow the sun and pauses when there is not enough. A cloud may cause a little power to be bought for a few minutes.",
       waitSun: (v) => `Waiting for sun: ${v}`,
@@ -883,7 +889,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     for (const k of Object.keys(FORCE)) {
       const run = (F[k].run = a.forcing?.[FORCE[k].kind] || null);
       const goal = run && `${nf(run.target)} ${FORCE[k].u}`;
-      this.$(`t-${k}`).textContent = !run ? t[k].title : this._dawn(run) ? t.sunAt(t[k].noun) : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? (k === "voi" && run.solar ? t.waitSun : t.paused)(goal) : t.running(goal);
+      this.$(`t-${k}`).textContent = !run ? t[k].title : this._dawn(run) ? t.sunAt(t[k].noun) : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? (k === "voi" && run.solar && !run.help ? t.waitSun : t.paused)(goal) : t.running(goal);
     }
     this.$("b-eau").hidden = !heaters.length;
     this.$("b-bat").classList.toggle("sun", !!F.bat.run);
@@ -917,7 +923,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
   }
   /* Surplus solaire demandé, soleil couché : SEE attend le lever */
   _dawn(run) {
-    return !!run.solar && !run.running && this._a.storage?.sun_up === false && Date.parse(run.at) <= Date.now();
+    return !!run.solar && !run.help && !run.running && this._a.storage?.sun_up === false && Date.parse(run.at) <= Date.now();
   }
   _runKey(k) {
     const r = this._f[k].run;
@@ -961,8 +967,8 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     const foot = `${last && t.reasons[last.reason] ? `<div class="sm mut" style="margin-top:12px">${esc(t.last(this._when(last.at), t.reasons[last.reason]))}</div>` : ""}${k === "bat" ? this._fullLines() : ""}`;
     if (f.run) {
       const goal = `${nf(f.run.target)} ${u}`;
-      const text = this._dawn(f.run) ? t.sunPlanned(T.noun, goal) : !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? (k === "voi" && f.run.solar ? t.waiting : t.held)(T.noun, goal) : t.active(T.noun, goal);
-      return `<div class="txt"><div>${esc(text)}${f.run.solar && !(k === "voi" && f.run.paused) ? esc(t.withSun) : ""}${(f.run.power_now ?? f.run.power_w) && !(k === "voi" && f.run.solar && f.run.paused) ? esc(t.withW(W(f.run.power_now ?? f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}${f.run.helped ? `<div>${esc(t.helped)}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? T.stop || t.stop : this._t.cancel}</button>${foot}</div>`;
+      const text = this._dawn(f.run) ? t.sunPlanned(T.noun, goal) : !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? (k === "voi" && f.run.solar ? (f.run.help ? t.waitHelp : t.waiting) : t.held)(T.noun, goal) : t.active(T.noun, goal);
+      return `<div class="txt"><div>${esc(text)}${f.run.solar && !(k === "voi" && f.run.paused) ? esc(f.run.help ? t.withHelp : t.withSun) : ""}${(f.run.power_now ?? f.run.power_w) && !(k === "voi" && f.run.solar && f.run.paused) ? esc(t.withW(W(f.run.power_now ?? f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}${f.run.helped ? `<div>${esc(t.helped)}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? T.stop || t.stop : this._t.cancel}</button>${foot}</div>`;
     }
     const cheap = f.sol ? null : this._cheap();
     if (f.begin === "cheap" && !cheap) f.begin = "now";
@@ -1017,11 +1023,12 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
     if (f.why) out.push(f.why);
     else if (done) out.push(t[k].already(nf(f.now)));
     else if (f.sol) {
-      const go = f.begin === "now" && a.storage?.sun_up === false ? t.sunrise : start;
+      const go = f.begin === "now" && a.storage?.sun_up === false && !f.help ? t.sunrise : start;
       const per = k === "voi" ? f.per : num(a.full_charge_kwh_per_point);
-      if (k === "voi") out.push(t.carSun(go, f.v, per && f.now !== null ? nf((f.v - f.now) * per, 1) : ""), ...(f.help ? [t.carHelp] : []), t.carWait);
+      const need = k === "voi" && per && f.now !== null ? nf((f.v - f.now) * per, 1) : "";
+      if (k === "voi") out.push(...(f.help ? [t.carHelp(go, f.v, need), t.carHelpWait] : [t.carSun(go, f.v, need), t.carWait]));
       else out.push(k === "bat" ? t.batSun(go, f.v, per ? nf((f.v - f.now) * per, 1) : "") : t.eauSun(go, f.v));
-      out.push(t.sunEnd);
+      if (!f.help || k !== "voi") out.push(t.sunEnd);
       if (k === "eau") out.push(t.sunCap);
     } else if (k !== "eau") {
       const per = k === "voi" ? f.per : num(a.full_charge_kwh_per_point);

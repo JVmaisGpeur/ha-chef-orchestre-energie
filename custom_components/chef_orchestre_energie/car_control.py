@@ -17,6 +17,7 @@ from . import carcharge, forcing, sources as src
 from .carcharge import CarPilot
 from .const import CONF_LOADS, EV_CAR_KEYS, EV_DOMAIN, LOAD_BATTERY, LOAD_POWER_SENSOR
 from .forcing import BATTERY, CAR, PAUSE, RUN, STOP, Force
+from .fullcharge import ACTION_NOW
 from .levels import PEAK_SHARE
 from .planner import MODE_SMART
 
@@ -89,7 +90,7 @@ class CarMixin:
         entity_id: str | None = None, solar: bool = False, battery_help: bool = False,
     ) -> None:
         """« Charger la voiture » : jusqu'au niveau voulu ; solar : avec le surplus seulement ;
-        battery_help : avec le surplus et les batteries, si le soleil les remplit ensuite."""
+        battery_help : avec le surplus et les batteries, jusqu'à leur niveau minimum."""
         solar = solar or battery_help
         car = self._find_car(entity_id)
         if car is None:
@@ -118,7 +119,7 @@ class CarMixin:
         """(décision, raison de fin). Donne aussi ses ordres au suivi de charge."""
         car = self._find_car(force.device)
         ready = car is not None and car["online"]
-        sun = not force.solar or self._sun_up()
+        sun = not force.solar or self._sun_up() or self.car_on_battery
         first = force.started is None
         waiting = force.begin(now, ready, sun)
         if waiting is not None:
@@ -191,27 +192,29 @@ class CarMixin:
         return room if room is None else room + helping
 
     def _battery_help_w(self, force: Force) -> float:
-        """Puissance que les batteries peuvent donner à la voiture ; 0 : elles gardent leur énergie."""
-        plan, b = self.plan, self.battery_entities
-        if not force.help or plan is None or self.battery_asked or self.below_min or self.fc_action is not None:
-            return 0.0
-        if src.state_str(self.hass, b.get("operating_mode")) != MODE_SMART:
-            return 0.0  # le plan les retient, ou elles sont pilotées autrement
-        soc, cap = (src.state_float(self.hass, b.get(k)) for k in ("electric_level", "usable_capacity"))
-        if soc is None or not cap:
-            return 0.0
-        spare = carcharge.refill_spare(plan.steps, dt_util.now(), cap, soc, self.efficiency_used ** 0.5)
-        helped = self.car_pilot.helped
-        floor = max(plan.soc_min or 0.0, self.reserve_soc if self.levels.reserve_on else 0.0)
-        if (
-            spare is None
-            or spare < (carcharge.REFILL_STOP if helped else carcharge.REFILL_START)
-            or soc < floor + carcharge.HELP_SOC / (2 if helped else 1)
-        ):
+        """Puissance que les batteries peuvent donner à la voiture ; 0 : aucune."""
+        b = self.battery_entities
+        if not self.car_on_battery or src.state_str(self.hass, b.get("operating_mode")) != MODE_SMART:
             return 0.0
         limits = (src.state_float(self.hass, b.get("max_discharge_power")),
                   src.state_float(self.hass, self.ceiling_entities.get("discharge_power_limit")))
         return min((w for w in limits if w is not None), default=0.0)
+
+    @property
+    def car_on_battery(self) -> bool:
+        """« Solaire et batteries » en cours : choix de l'utilisateur, il passe avant le plan.
+
+        Seules limites : le niveau minimum, la réserve si elle est active, et une charge des
+        batteries demandée en même temps."""
+        force = self.forces.get(CAR)
+        if force is None or not force.help or dt_util.now() < force.at:
+            return False
+        if self.battery_asked or self.below_min or self.fc_action == ACTION_NOW:
+            return False
+        soc = src.state_float(self.hass, self.battery_entities.get("electric_level"))
+        floor = max(self.user_soc.get("min") or 0.0, self.reserve_soc if self.levels.reserve_on else 0.0)
+        margin = carcharge.HELP_STOP if self.car_pilot.helped else carcharge.HELP_START
+        return soc is not None and soc >= floor + margin
 
     @property
     def battery_asked(self) -> bool:

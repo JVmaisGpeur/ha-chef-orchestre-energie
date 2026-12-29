@@ -1567,7 +1567,7 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         blind = plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED)
         sunny = self.battery_solar  # v1.7.0 : surplus solaire seulement
         first = any(d.solar for d in self.router_decisions.values()) or self.car_solar_w() > 0
-        if blind and force is None and sunny is None and not self.force_return:
+        if blind and force is None and sunny is None and not self.car_on_battery and not self.force_return:
             # v1.7.0 : même sans plan, l'eau ou la voiture au surplus passe avant la batterie, qui le retrouve ensuite
             if first or self._solar_first:
                 self._solar_first = first
@@ -1580,6 +1580,8 @@ class Orchestrator(StorageMixin, PrecisionMixin):
             sunny = None
         elif sunny is not None and (blind or mode in (None, MODE_OFF, MODE_GRID_CHARGE)):
             mode = MODE_SMART_CHARGE  # stocke le surplus, n'achète rien ; ailleurs, le plan décide de la décharge
+        if mode is None and self.car_on_battery:
+            mode = MODE_SMART
         if mode is None:
             return
         if mode == MODE_OFF and self.calibrating_units:
@@ -1590,6 +1592,8 @@ class Orchestrator(StorageMixin, PrecisionMixin):
             soc = src.state_float(self.hass, self.battery_entities.get("electric_level"))
             if floor is not None and soc is not None and soc <= floor:
                 mode = MODE_SMART_CHARGE  # ne décharge plus, stocke encore un éventuel surplus
+        if self.car_on_battery and mode in (MODE_OFF, MODE_SMART_CHARGE):
+            mode = MODE_SMART  # v1.8.0 : « Solaire et batteries » choisi pour la voiture
         night = plan.window_end.isoformat() if plan.window_end else None
         if mode == MODE_GRID_CHARGE:
             if self.fc_action != ACTION_NOW and force is None:  # une charge de jour n'avance pas celle de la nuit

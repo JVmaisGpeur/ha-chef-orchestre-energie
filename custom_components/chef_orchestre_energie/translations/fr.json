@@ -1099,7 +1099,7 @@
         },
         "battery_help": {
           "name": "Solaire et batteries",
-          "description": "Comme le surplus solaire, avec l'aide des batteries tant que le soleil prévu les remplit de nouveau avant le soir. Sinon, le surplus seulement."
+          "description": "Avec le surplus solaire et les batteries, jusqu'à leur niveau minimum ou jusqu'à la réserve si elle est active. Rien n'est acheté au réseau pour la voiture. Quand les batteries sont à ce niveau, la voiture prend seulement le surplus."
         }
       }
     },

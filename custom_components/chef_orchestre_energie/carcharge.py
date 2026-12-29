@@ -25,11 +25,8 @@ MARGIN_W = 100.0  # pour partir ou monter
 TOLERANCE_W = 50.0  # pour rester
 RESUME_W = 200.0  # place en plus pour reprendre sous la limite du contrat
 DEFAULT_W = 2300.0
-# « Solaire et batteries » : les batteries aident tant que le soleil restant les remplira ce soir
-REFILL_START = 1.0  # kWh de soleil en trop, prévus après le plein des batteries
-REFILL_STOP = 0.3
-REFILL_SHARE = 0.8  # la prévision est comptée à 80 %
-HELP_SOC = 10.0  # points gardés au-dessus du niveau minimum
+# « Solaire et batteries » : points gardés au-dessus du minimum pour commencer, puis pour continuer
+HELP_START, HELP_STOP = 5.0, 1.0
 
 
 def available_solar(
@@ -54,24 +51,6 @@ def available_contract(grid_w: float | None, car_w: float, battery_w: float | No
     if grid_w is None or not limit_w:
         return None
     return limit_w - (grid_w - car_w - max(0.0, battery_w or 0.0))
-
-
-def refill_spare(steps, now: datetime, capacity_kwh: float, soc: float, eta: float) -> float | None:
-    """Soleil prévu en trop d'ici ce soir, une fois les batteries pleines (kWh) ; None sans plan.
-
-    steps : pas du plan (start, consumption_kwh, solar_kwh), sans la voiture."""
-    if not steps or capacity_kwh <= 0:
-        return None
-    length = steps[1].start - steps[0].start if len(steps) > 1 else timedelta(minutes=15)
-    net = 0.0
-    for step in steps:
-        end = step.start + length
-        if end <= now or step.start.astimezone(now.tzinfo).date() != now.date():
-            continue
-        share = min(1.0, (end - now) / length)
-        left = step.solar_kwh * REFILL_SHARE - step.consumption_kwh
-        net += share * max(0.0, left) * eta
-    return round(net - (100.0 - soc) / 100 * capacity_kwh, 3)
 
 
 def usable(powers: list[float], wish_w: float | None, rated_w: float | None) -> list[float]:

@@ -916,7 +916,7 @@ async def test_v180_charger_la_voiture(hass: HomeAssistant, hass_storage) -> Non
     await hass.services.async_call("switch", "turn_on", {
         "entity_id": next(e for u, e in _entites(hass, entry).items() if u.endswith("_auto_control"))}, blocking=True)
     nombres = async_mock_service(hass, "number", "set_value")
-    async_mock_service(hass, "select", "select_option")
+    modes = async_mock_service(hass, "select", "select_option")
     orch._sun_up = lambda: True
     hass.states.async_set("sensor.puissance_tableau", "-100", {"device_class": "power", "unit_of_measurement": "W"})
     await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "solar_only": True}, blocking=True)
@@ -936,7 +936,13 @@ async def test_v180_charger_la_voiture(hass: HomeAssistant, hass_storage) -> Non
     assert exclus[-1] == 0 and len(arrets) == 2  # rendue à la fin, même sans plan
     await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "battery_help": True}, blocking=True)
     await hass.async_block_till_done()
-    assert orch.forces["car"].solar and orch.forces["car"].help and not orch.car_pilot.helped  # pas de prévision : surplus seul
+    # Choix assumé : la batterie retenue par le plan est remise en mode intelligent, même sans prévision
+    mode = "select.batterie_test_operating_mode"
+    hass.states.async_set(mode, "smart_charge", {"options": ["smart", "smart_charge", "grid_charge", "off"]})
+    orch.sources_ok = True
+    assert orch.forces["car"].solar and orch.car_on_battery
+    await orch._async_control_battery(dt_util.now())
+    assert [c.data["option"] for c in modes if c.data["entity_id"] == mode][-1] == "smart"
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert len(arrets) == 3
