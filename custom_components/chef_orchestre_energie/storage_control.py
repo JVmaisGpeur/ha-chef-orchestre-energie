@@ -62,7 +62,7 @@ class StorageMixin(CarMixin):
         self.force_state: dict[str, str] = {}
         self.force_last: dict[str, dict[str, Any]] = {}  # dernière fin, pour la carte
         self.force_return = False  # charge demandée finie : mode et puissance à rendre, même sans plan
-        self._water_ceiling = False  # v1.7.0 : charge limitée pour l'eau, à rendre même sans plan
+        self._solar_first = False  # v1.7.0 : batterie limitée pour l'eau ou la voiture, à rendre même sans plan
         self._force_notes: list[tuple[str, str]] = []  # (genre, raison) à annoncer
         self.card_devices: list[str] = []
         self.level_hold = False  # niveau maximum atteint : charge arrêtée
@@ -80,7 +80,7 @@ class StorageMixin(CarMixin):
             force = Force.load(raw)
             if force is not None:
                 self.forces[force.kind] = force
-                self._water_ceiling = self._water_ceiling or (force.solar and force.kind == WATER)
+                self._solar_first = self._solar_first or (force.solar and force.kind != BATTERY)
         self.card_devices = [d for d in data.get("card_devices") or [] if isinstance(d, str)][:CARD_DEVICES_MAX]
         if CAR in self.forces:
             self.car_pilot = CarPilot.load(data.get("car_pilot"))

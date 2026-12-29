@@ -921,14 +921,24 @@ async def test_v180_charger_la_voiture(hass: HomeAssistant, hass_storage) -> Non
     hass.states.async_set("sensor.puissance_tableau", "-100", {"device_class": "power", "unit_of_measurement": "W"})
     await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "solar_only": True}, blocking=True)
     await hass.async_block_till_done()
-    await orch._control_tick()
-    await hass.async_block_till_done()
     assert orch.car_pilot.on and orch._ev_read(dt_util.now()) == []
+    assert orch.battery_piloted and orch.ceilings_ok and orch.plan is not None, (orch.auto_control, orch.plan)
+    orch.sources_ok = True  # le plan, lui, manque de données : la voiture n'est pas couverte pour autant
+    await orch._async_control_battery(dt_util.now())
     exclus = [c.data["value"] for c in nombres if c.data["entity_id"] == "number.batterie_test_excluded_power"]
     assert exclus and exclus[-1] == 1100
+    await hass.services.async_call(DOMAIN, "cancel_forcing", {"what": "car"}, blocking=True)
+    await hass.async_block_till_done()
+    hass.states.async_set("number.batterie_test_excluded_power", "1100", {"max": 12000})
+    orch.sources_ok = True
+    await orch._async_control_battery(dt_util.now())
+    exclus = [c.data["value"] for c in nombres if c.data["entity_id"] == "number.batterie_test_excluded_power"]
+    assert exclus[-1] == 0 and len(arrets) == 2  # rendue à la fin, même sans plan
+    await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "solar_only": True}, blocking=True)
+    await hass.async_block_till_done()
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
-    assert len(arrets) == 2
+    assert len(arrets) == 3
 
 
 async def test_v161_mise_a_jour_depuis_la_160(hass: HomeAssistant, hass_storage) -> None:

@@ -1566,11 +1566,11 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         force = self.battery_forced  # v1.6.0 : « Charger la batterie », prioritaire
         blind = plan.state in (PLAN_MISSING_DATA, PLAN_SUSPENDED)
         sunny = self.battery_solar  # v1.7.0 : surplus solaire seulement
-        water = any(d.solar for d in self.router_decisions.values())
+        first = any(d.solar for d in self.router_decisions.values()) or self.car_solar_w() > 0
         if blind and force is None and sunny is None and not self.force_return:
-            # v1.7.0 : même sans plan, l'eau demandée au surplus passe avant la batterie, qui le retrouve ensuite
-            if water or self._water_ceiling:
-                self._water_ceiling = water
+            # v1.7.0 : même sans plan, l'eau ou la voiture au surplus passe avant la batterie, qui le retrouve ensuite
+            if first or self._solar_first:
+                self._solar_first = first
                 await self._async_write_ceilings(now)
             return  # aucune commande : la batterie garde son dernier mode
         # Charge demandée finie sans plan : pas de recharge réseau qui continue toute seule
@@ -1630,7 +1630,7 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         if force is None:
             self.force_return = False
         await self._async_apply_soc(plan, now)
-        self._water_ceiling = water
+        self._solar_first = first
         await self._async_write_ceilings(now)
         await self._async_declare(True, now)
 
