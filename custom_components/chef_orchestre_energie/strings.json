@@ -1096,6 +1096,10 @@
         "solar_only": {
           "name": "Solar surplus only",
           "description": "The car takes the surplus before the batteries and the water, and waits when there is not enough. Requires a car whose power can be set. Stops at sunset at the latest; asked at night, the charge starts at sunrise."
+        },
+        "battery_help": {
+          "name": "Solar and batteries",
+          "description": "Like the solar surplus, with help from the batteries as long as the expected sun fills them again before the evening. Otherwise, the surplus only."
         }
       }
     },

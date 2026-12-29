@@ -210,6 +210,11 @@ force_car_charge:
       default: false
       selector:
         boolean:
+    battery_help:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 cancel_forcing:
   fields:

@@ -934,8 +934,9 @@ async def test_v180_charger_la_voiture(hass: HomeAssistant, hass_storage) -> Non
     await orch._async_control_battery(dt_util.now())
     exclus = [c.data["value"] for c in nombres if c.data["entity_id"] == "number.batterie_test_excluded_power"]
     assert exclus[-1] == 0 and len(arrets) == 2  # rendue à la fin, même sans plan
-    await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "solar_only": True}, blocking=True)
+    await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "battery_help": True}, blocking=True)
     await hass.async_block_till_done()
+    assert orch.forces["car"].solar and orch.forces["car"].help and not orch.car_pilot.helped  # pas de prévision : surplus seul
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert len(arrets) == 3

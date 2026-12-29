@@ -4,6 +4,7 @@
 
 - **Nouveau bouton « Charger la voiture »** dans la carte Énergie, sur le modèle de « Chauffer l'eau » : heure de départ, niveau voulu, puissance à la prise. Il apparaît avec le suivi de recharge VE 1.7.0 ou plus récent, quand celui-ci commande une prise. SEE ne lance jamais une charge de lui-même.
 - **« Surplus solaire seulement »** pour la voiture, si sa puissance se règle : SEE suit le soleil, passe la voiture avant la batterie et l'eau, et met en pause quand il n'y a pas assez de surplus. Les batteries ne se vident pas dans la voiture. Un nuage peut faire acheter un peu de courant pendant quelques minutes.
+- **« Solaire et batteries »** : les batteries aident la voiture tant que le soleil prévu les remplit de nouveau avant le soir, en été à midi par exemple. Sinon, la voiture prend seulement le surplus.
 - **Limite du contrat** : la puissance de la voiture baisse, puis la charge attend si ce n'est pas assez. Elle reprend seule.
 - **Arrêt en douceur** : SEE passe par le suivi de recharge, qui arrête la voiture avant de couper la prise. Une prise coupée à la main n'est jamais rallumée.
 - Une charge prévue avec ce bouton entre dans le plan, avec sa durée à la puissance choisie.

@@ -52,6 +52,7 @@ class Force:
     power_w: float | None = None  # None : pleine puissance
     device: str | None = None  # routeur pour l'eau, suivi de charge pour la voiture
     solar: bool = False  # v1.7.0 : avec le surplus solaire seulement
+    help: bool = False  # v1.8.0 : voiture au surplus, les batteries peuvent aider
     started: datetime | None = None
     mute_since: datetime | None = None
     idle_since: datetime | None = None
@@ -71,6 +72,7 @@ class Force:
                 device=data.get("device"),
                 started=datetime.fromisoformat(started) if started else None,
                 solar=bool(data.get("solar")),
+                help=bool(data.get("help")),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -84,6 +86,7 @@ class Force:
             "device": self.device,
             "started": self.started.isoformat() if self.started else None,
             "solar": self.solar,
+            "help": self.help,
         }
 
     def public(self) -> dict:
@@ -96,6 +99,7 @@ class Force:
             "running": self.started is not None,
             "paused": self.paused,
             "solar": self.solar,
+            "help": self.help,
         }
 
     def gives_back(self, now: datetime) -> bool:

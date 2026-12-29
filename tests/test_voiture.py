@@ -361,3 +361,118 @@ def test_see_supprime_pendant_une_charge_au_surplus(sc):  # noqa: F811
     for rien in (None, {}, {"forces": []}):
         run(voiture.async_stop_removed(m.o.hass, rien))
     assert len(m.ordres) == n
+
+
+# ---------------------------------------------------------------- « Solaire et batteries »
+def pas(heures, soleil_kw, conso_kw=0.3):
+    """Pas du plan à partir de T0 : soleil constant pendant `heures`, puis plus rien."""
+    return [types.SimpleNamespace(start=T0 + 15 * k * MIN, solar_kwh=(soleil_kw if k < heures * 4 else 0) / 4,
+                                  consumption_kwh=conso_kw / 4, soc=50) for k in range(96)]
+
+
+def test_soleil_restant_apres_le_plein():
+    # 6 h à 2 kW comptés à 80 %, moins 0,3 kW de maison : 7,8 kWh ; il manque 4 kWh aux batteries
+    assert C.refill_spare(pas(6, 2.0), T0, 8, 50, 1.0) == pytest.approx(3.8)
+    assert C.refill_spare(pas(6, 2.0), T0 + 180 * MIN, 8, 50, 1.0) == pytest.approx(-0.1)  # plus tard : trop juste
+    assert C.refill_spare(pas(6, 0.3), T0, 8, 50, 1.0) == -4  # hiver
+    assert C.refill_spare([], T0, 8, 50, 1.0) is None and C.refill_spare(pas(6, 2), T0, 0, 50, 1.0) is None
+
+
+class MaisonBatterie(Maison):
+    """La batterie équilibre la maison, comme Zendure en mode intelligent."""
+
+    def __init__(self, sc, heures=7, prevu=2.5, niveau=60.0, mode="smart"):  # noqa: F811
+        self.niveau, self.mode, self.achat = niveau, mode, 0.0
+        super().__init__(sc, soc=20)
+        o = self.o
+        o.plan = types.SimpleNamespace(steps=pas(heures, prevu), soc_min=5.0, forced=None)
+        o.efficiency_used = 0.9
+        o.battery_entities.update(operating_mode="mode", usable_capacity="cap", max_discharge_power="maxd")
+        o.hass.values.update(mode=self.mode, cap=8.0, maxd=2400, capd=2400)
+        self.publier()
+
+    def publier(self):
+        exclu = self.o.car_solar_w() if hasattr(self, "o") else 0.0
+        besoin = self.conso + self.watts - self.soleil
+        if besoin > 0:
+            self.batterie = -min(2400.0, max(0.0, besoin - exclu)) if self.mode == "smart" and self.niveau > 5 else 0.0
+        else:
+            self.batterie = min(2400.0, -besoin) if self.niveau < 100 else 0.0
+        super().publier()
+        self.o.hass.values["soc"] = self.niveau
+
+    def avance(self, minutes, soleil=None):
+        for _ in range(minutes):
+            super().avance(1, soleil)
+            self.niveau = min(100.0, max(0.0, self.niveau + self.batterie / 1000 / 60 / 8 * 100))
+            self.achat += max(0.0, self.conso + self.watts + self.batterie - self.soleil) / 60000
+
+
+def test_midi_en_ete_les_batteries_aident(sc):  # noqa: F811
+    m = MaisonBatterie(sc)
+    m.soleil = 1500.0
+    m.publier()
+    run(m.o.async_force_car(100, battery_help=True))
+    assert m.o.forces["car"].solar
+    m.avance(5)
+    assert m.ordres[-1][1:] == ("start_charge", 2000.0) and m.o.car_solar_w() == 0
+    assert m.o.storage_attributes()["forcing"]["car"]["helped"] and m.batterie == -800
+    n = len(m.ordres)
+    m.avance(15, soleil=0)  # gros nuage : la voiture continue sur les batteries
+    assert len(m.ordres) == n and m.watts == 2000 and m.achat < 0.02
+    m.avance(20, soleil=2500)
+    assert len(m.ordres) == n and m.achat < 0.02
+
+
+def test_les_batteries_cessent_d_aider(sc):  # noqa: F811
+    m = MaisonBatterie(sc, heures=5, prevu=2.0, niveau=50)
+    m.soleil = 1500.0
+    m.publier()
+    run(m.o.async_force_car(100, battery_help=True))
+    m.avance(5)
+    assert m.o.car_pilot.helped and m.watts == 2000
+    m.avance(120)  # le soleil restant ne suffit plus à remplir : seulement le surplus
+    assert not m.o.car_pilot.helped and m.watts == 1100 and m.o.car_solar_w() == 1100
+    assert m.niveau > 35
+    m.avance(10, soleil=0)
+    assert m.noms()[-1] == "stop_charge"
+
+
+@pytest.mark.parametrize("cas", ["hiver", "sans_plan", "retenue", "basse", "reserve", "batterie_demandee", "charge_complete", "plafond_zero"])
+def test_les_batteries_restent_en_dehors(sc, cas):  # noqa: F811
+    m = MaisonBatterie(sc, prevu=0.5 if cas == "hiver" else 2.5, niveau=12 if cas == "basse" else 60.0,
+                       mode="smart_charge" if cas == "retenue" else "smart")
+    if cas == "sans_plan":
+        m.o.plan = None
+    elif cas == "reserve":
+        m.o.levels.reserve_on, m.o.reserve_soc = True, 55.0
+    elif cas == "batterie_demandee":
+        run(m.o.async_force_charge(100, solar=True))
+    elif cas == "charge_complete":
+        m.o.fc_action = "tonight"
+    elif cas == "plafond_zero":
+        m.o.hass.values["capd"] = 0
+    run(m.o.async_force_car(100, battery_help=True))
+    m.avance(8, soleil=700)
+    assert m.ordres == [] and not m.o.car_pilot.helped
+
+
+def test_surplus_seul_n_utilise_jamais_les_batteries(sc):  # noqa: F811
+    m = MaisonBatterie(sc)
+    m.soleil = 1500.0
+    m.publier()
+    run(m.o.async_force_car(100, solar=True))
+    m.avance(10)
+    assert m.ordres == [(3, "start_charge", 1100.0)] and m.o.car_solar_w() == 1100
+
+
+def test_aide_gardee_au_redemarrage(sc):  # noqa: F811
+    m = MaisonBatterie(sc)
+    run(m.o.async_force_car(100, battery_help=True))
+    m.avance(5, soleil=1500)
+    garde, n = m.o._storage_dump(), len(m.ordres)
+    m.o._storage_init()
+    m.o._storage_restore(garde)
+    assert m.o.forces["car"].help
+    m.avance(3)
+    assert m.o.car_pilot.helped and len(m.ordres) == n

@@ -18,6 +18,7 @@ from .carcharge import CarPilot
 from .const import CONF_LOADS, EV_CAR_KEYS, EV_DOMAIN, LOAD_BATTERY, LOAD_POWER_SENSOR
 from .forcing import BATTERY, CAR, PAUSE, RUN, STOP, Force
 from .levels import PEAK_SHARE
+from .planner import MODE_SMART
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,9 +86,11 @@ class CarMixin:
     # ------------------------------------------------------------ demande
     async def async_force_car(
         self, target: float, at: datetime | None = None, power_w: float | None = None,
-        entity_id: str | None = None, solar: bool = False,
+        entity_id: str | None = None, solar: bool = False, battery_help: bool = False,
     ) -> None:
-        """« Charger la voiture » : jusqu'au niveau voulu ; solar : avec le surplus seulement."""
+        """« Charger la voiture » : jusqu'au niveau voulu ; solar : avec le surplus seulement ;
+        battery_help : avec le surplus et les batteries, si le soleil les remplit ensuite."""
+        solar = solar or battery_help
         car = self._find_car(entity_id)
         if car is None:
             raise self._refuse("force_no_car")
@@ -107,7 +110,7 @@ class CarMixin:
         if old is not None and old.device != car["entity_id"]:
             await self._async_end_force(CAR, None)  # une seule voiture à la fois
         self.car_pilot = CarPilot()
-        self.forces[CAR] = Force(CAR, target, start, power_w, car["entity_id"], solar=solar)
+        self.forces[CAR] = Force(CAR, target, start, power_w, car["entity_id"], solar=solar, help=battery_help)
         await self._async_force_changed()
 
     # ------------------------------------------------------------ suivi, à chaque minute
@@ -182,9 +185,33 @@ class CarMixin:
         routed = sum(
             r.get("routed_power") or 0.0 for r in self.router_status if r.get("state") in ROUTER_SUN and not r.get("on_slot")
         )
-        return carcharge.available_solar(
-            grid, drawn, battery, routed, self.below_min or self.battery_asked
-        )
+        room = carcharge.available_solar(grid, drawn, battery, routed, self.below_min or self.battery_asked)
+        helping = self._battery_help_w(force)
+        self.car_pilot.helped = helping > 0
+        return room if room is None else room + helping
+
+    def _battery_help_w(self, force: Force) -> float:
+        """Puissance que les batteries peuvent donner à la voiture ; 0 : elles gardent leur énergie."""
+        plan, b = self.plan, self.battery_entities
+        if not force.help or plan is None or self.battery_asked or self.below_min or self.fc_action is not None:
+            return 0.0
+        if src.state_str(self.hass, b.get("operating_mode")) != MODE_SMART:
+            return 0.0  # le plan les retient, ou elles sont pilotées autrement
+        soc, cap = (src.state_float(self.hass, b.get(k)) for k in ("electric_level", "usable_capacity"))
+        if soc is None or not cap:
+            return 0.0
+        spare = carcharge.refill_spare(plan.steps, dt_util.now(), cap, soc, self.efficiency_used ** 0.5)
+        helped = self.car_pilot.helped
+        floor = max(plan.soc_min or 0.0, self.reserve_soc if self.levels.reserve_on else 0.0)
+        if (
+            spare is None
+            or spare < (carcharge.REFILL_STOP if helped else carcharge.REFILL_START)
+            or soc < floor + carcharge.HELP_SOC / (2 if helped else 1)
+        ):
+            return 0.0
+        limits = (src.state_float(self.hass, b.get("max_discharge_power")),
+                  src.state_float(self.hass, self.ceiling_entities.get("discharge_power_limit")))
+        return min((w for w in limits if w is not None), default=0.0)
 
     @property
     def battery_asked(self) -> bool:
@@ -231,7 +258,7 @@ class CarMixin:
     def car_solar_w(self) -> float:
         """Puissance que les batteries ne doivent pas couvrir : la voiture au surplus solaire."""
         force = self.forces.get(CAR)
-        if force is None or not force.solar or not self.car_pilot.on:
+        if force is None or not force.solar or not self.car_pilot.on or self.car_pilot.helped:
             return 0.0
         car = self._find_car(force.device)
         if car is None:
@@ -269,6 +296,7 @@ class CarMixin:
         extra: dict[str, Any] = {}
         if force is not None and self.car_pilot.on:
             extra["power_now"] = self.car_pilot.power_w
+            extra["helped"] = self.car_pilot.helped
             if car is not None and car["minutes_left"] and not force.solar:
                 end = dt_util.now() + timedelta(minutes=car["minutes_left"])
                 # Au quart d'heure : la fenêtre ouverte n'est pas refaite à chaque minute

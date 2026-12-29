@@ -102,6 +102,7 @@ SCHEMA_FORCE_CAR = vol.Schema(
         vol.Optional("at"): cv.datetime,
         vol.Optional("power_w"): FORCE_POWER,
         vol.Optional("solar_only", default=False): cv.boolean,
+        vol.Optional("battery_help", default=False): cv.boolean,
     }
 )
 SCHEMA_CANCEL_FORCING = vol.Schema(
@@ -223,7 +224,7 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
         for orch in _targets(hass, call):
             await orch.async_force_car(
                 call.data["target_soc"], call.data.get("at"), call.data.get("power_w"), call.data.get("entity_id"),
-                call.data["solar_only"],
+                call.data["solar_only"], call.data["battery_help"],
             )
 
     async def _cancel_forcing(call: ServiceCall) -> None:

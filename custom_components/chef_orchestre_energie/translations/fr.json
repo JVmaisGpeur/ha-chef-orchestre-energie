@@ -1096,6 +1096,10 @@
         "solar_only": {
           "name": "Surplus solaire seulement",
           "description": "La voiture prend le surplus avant les batteries et l'eau, et attend quand il n'y en a pas assez. Demande une voiture dont la puissance se règle. Arrêt au plus tard au coucher du soleil ; demandée la nuit, la charge part au lever du soleil."
+        },
+        "battery_help": {
+          "name": "Solaire et batteries",
+          "description": "Comme le surplus solaire, avec l'aide des batteries tant que le soleil prévu les remplit de nouveau avant le soir. Sinon, le surplus seulement."
         }
       }
     },
