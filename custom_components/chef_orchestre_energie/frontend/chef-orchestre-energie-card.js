@@ -1,5 +1,5 @@
 /**
- * SEE – carte « Énergie SEE » (v1.6.0).
+ * SEE – carte « Énergie SEE » (v1.8.0).
  * Vue d'ensemble : prix, commandes, flux, énergie de la journée, stockage et routeur.
  *
  *   type: custom:chef-orchestre-energie-card
@@ -8,7 +8,7 @@
  *
  * Les anciennes options (show_tariff, gauge_warn…) sont acceptées et sans effet.
  */
-const ENERGY_CARD_VERSION = "1.6.1";
+const ENERGY_CARD_VERSION = "1.8.0";
 const SEE = "chef_orchestre_energie";
 const ZEN = "zendure_local";
 const ROU = "f1atb_routeur";
@@ -146,6 +146,18 @@ const ENERGY_I18N = {
         already: (v) => `L'eau est déjà à ${v} °C : choisissez plus haut.`,
         off: "Rallumez la gestion automatique et celle du routeur pour l'utiliser.", mute: "La température de l'eau n'est pas connue.",
       },
+      voi: {
+        title: "Charger la voiture", noun: "Charge de la voiture", what: "Niveau de charge voulu", power: "Puissance à la prise", current: "Niveau actuel",
+        already: (v) => `La voiture est déjà à ${v} % : choisissez plus haut.`,
+        off: "", mute: "Le suivi de recharge de la voiture ne répond pas.",
+      },
+      whichCar: "Voiture",
+      unplugged: "La voiture n'est pas notée comme branchée : vérifiez le câble.",
+      noLevel: "Niveau de la batterie inconnu : seule une charge complète est possible.",
+      carSun: (s, v, k) => `${s}, jusqu'à ${v} % avec le surplus solaire${k ? ` (environ ${k} kWh)` : ""}. La voiture passe avant la batterie et l'eau.`,
+      carWait: "SEE règle la puissance selon le soleil et met en pause s'il n'y en a pas assez. Un nuage peut faire acheter un peu de courant pendant quelques minutes.",
+      waitSun: (v) => `Attend le soleil : ${v}`,
+      waiting: (n, v) => `${n} en attente du surplus solaire. Elle partira seule, jusqu'à ${v}`,
       offline: "Le routeur ne répond pas.",
       which: "Chauffe-eau",
       surplus: "Surplus solaire en ce moment",
@@ -173,7 +185,7 @@ const ENERGY_I18N = {
       end: (e, c) => `Fin prévue vers ${e}${c ? `, environ ${c} €` : ""}.`,
       stop: "Arrêter et revenir en automatique",
       last: (w, r) => `La dernière fois, ${w} : ${r}.`,
-      reasons: { done: "terminé normalement", cancelled: "annulé", missed: "le départ a été manqué", mute: "arrêté, mesure absente", thermostat: "arrêté par le thermostat du ballon", too_long: "arrêté, trop long", no_sun: "arrêté au coucher du soleil", not_taken: "arrêté, le chauffe-eau ne prenait plus le surplus" },
+      reasons: { done: "terminé normalement", cancelled: "annulé", missed: "le départ a été manqué", mute: "arrêté, mesure absente", thermostat: "arrêté par le thermostat du ballon", too_long: "arrêté, trop long", no_sun: "arrêté au coucher du soleil", not_taken: "arrêté, le chauffe-eau ne prenait plus le surplus", no_charge: "arrêté, la voiture ne prenait pas la charge", cut: "arrêté depuis la prise ou le suivi de recharge" },
       source: "Énergie",
       srcAll: "Solaire et réseau",
       srcSun: "Surplus solaire seulement",
@@ -328,6 +340,18 @@ const ENERGY_I18N = {
         already: (v) => `The water is already at ${v} °C: choose higher.`,
         off: "Turn automatic control and router control back on to use it.", mute: "The water temperature is not known.",
       },
+      voi: {
+        title: "Charge the car", noun: "Car charge", what: "Wanted charge level", power: "Power at the plug", current: "Current level",
+        already: (v) => `The car is already at ${v} %: choose higher.`,
+        off: "", mute: "The car's charge tracker is not responding.",
+      },
+      whichCar: "Car",
+      unplugged: "The car is not marked as plugged in: check the cable.",
+      noLevel: "Battery level unknown: only a full charge is possible.",
+      carSun: (s, v, k) => `${s}, up to ${v} % with the solar surplus${k ? ` (about ${k} kWh)` : ""}. The car goes before the battery and the water.`,
+      carWait: "SEE sets the power to follow the sun and pauses when there is not enough. A cloud may cause a little power to be bought for a few minutes.",
+      waitSun: (v) => `Waiting for sun: ${v}`,
+      waiting: (n, v) => `${n} waiting for the solar surplus. It will start on its own, up to ${v}`,
       offline: "The router is not responding.",
       which: "Water heater",
       surplus: "Solar surplus right now",
@@ -355,7 +379,7 @@ const ENERGY_I18N = {
       end: (e, c) => `Expected to end around ${e}${c ? `, about ${c} €` : ""}.`,
       stop: "Stop and return to automatic",
       last: (w, r) => `Last time, ${w}: ${r}.`,
-      reasons: { done: "finished normally", cancelled: "cancelled", missed: "the start was missed", mute: "stopped, no measurement", thermostat: "stopped by the tank's thermostat", too_long: "stopped, took too long", no_sun: "stopped at sunset", not_taken: "stopped, the water heater no longer took the surplus" },
+      reasons: { done: "finished normally", cancelled: "cancelled", missed: "the start was missed", mute: "stopped, no measurement", thermostat: "stopped by the tank's thermostat", too_long: "stopped, took too long", no_sun: "stopped at sunset", not_taken: "stopped, the water heater no longer took the surplus", no_charge: "stopped, the car did not take the charge", cut: "stopped from the plug or the charge tracker" },
       source: "Energy",
       srcAll: "Solar and grid",
       srcSun: "Solar surplus only",
@@ -404,6 +428,7 @@ const I = {
   routeur: "mdi:water-boiler",
   fbat: "mdi:battery-charging-high",
   feau: "mdi:thermometer-chevron-up",
+  fvoi: "mdi:car-electric",
 };
 
 const MAX_DEV = 4;
@@ -422,6 +447,7 @@ const tank = (v, aria) => `<svg width="76" height="126" viewBox="0 0 76 126" rol
 const FORCE = {
   bat: { kind: "battery", u: "%", picks: [60, 70, 80, 90, 100], lo: 10, hi: 100 },
   eau: { kind: "water", u: "°C", picks: [45, 50, 55, 60, 65], lo: 30, hi: 65 },
+  voi: { kind: "car", u: "%", picks: [60, 70, 80, 90, 100], lo: 10, hi: 100 },
 };
 const FORCE_MIN_W = 300;
 /* Case → entité de SEE */
@@ -665,7 +691,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
 <div id="al" role="alert"></div>
 <div class="sec"><div class="row wrap"><span class="t">${t.title}</span><span class="row"><span id="autol"></span>${sw("auto", t.auto)}</span></div>
 <div class="row"><span class="mut">${t.price}<span id="per"></span></span><span class="val t" id="prix"></span></div><div id="tempo"></div></div>
-<div class="sec"><div class="two mid"><div class="accs">${acc("plan", t.plan)}${acc("conseil", t.advice)}${["bat", "eau"].map((k) => `<button class="acc" id="b-${k}" aria-haspopup="dialog" data-pop="f${k}"><ha-icon icon="${I[`f${k}`]}"></ha-icon><span id="t-${k}"></span></button>`).join("")}</div>
+<div class="sec"><div class="two mid"><div class="accs">${acc("plan", t.plan)}${acc("conseil", t.advice)}${Object.keys(FORCE).map((k) => `<button class="acc" id="b-${k}" aria-haspopup="dialog" data-pop="f${k}"><ha-icon icon="${I[`f${k}`]}"></ha-icon><span id="t-${k}"></span></button>`).join("")}</div>
 <div><div class="row"><span>${t.batCtl}</span>${sw("bat", t.batCtl)}</div><div id="rsw"></div></div></div>
 <div class="pan" id="conf" hidden><span id="conft" aria-live="polite"></span><div class="b"><button id="cy">${t.confirm}</button><button id="cn0">${t.cancel}</button></div></div></div>
 <div class="sec"><div class="two"><div><div class="row"><span class="st">${t.instant}</span><button class="add" aria-haspopup="dialog" data-pop="conso">${t.addDev}</button></div>
@@ -686,7 +712,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
 <div class="sm err" id="ser" role="alert" style="margin-top:8px"></div><div class="sm" id="rt" style="margin-top:12px"></div><div class="sm mut" id="sum" aria-live="polite" style="margin-top:6px"></div></div></div></div>
 <div id="rou"></div></div></ha-card><div id="pop"></div>`;
     this._fl = {};
-    this._f ??= { bat: { begin: "now", v: 80, p: null }, eau: { begin: "now", v: 55, p: null } };
+    this._f ??= { bat: { begin: "now", v: 80, p: null }, eau: { begin: "now", v: 55, p: null }, voi: { begin: "now", v: 80, p: null } };
     this._draft = {};
     this.shadowRoot.querySelectorAll(".num").forEach((el) => {
       el.addEventListener("input", () => {
@@ -847,20 +873,41 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     F.bat.src = a.router_priority === "router_first" && !!a.routers?.length;
     F.eau.src = true;
     if (!F.bat.src) F.bat.sol = false;
-    for (const k of ["bat", "eau"]) {
+    this._carForce(a, F.voi, sun);
+    for (const k of Object.keys(FORCE)) {
       const run = (F[k].run = a.forcing?.[FORCE[k].kind] || null);
       const goal = run && `${nf(run.target)} ${FORCE[k].u}`;
-      this.$(`t-${k}`).textContent = !run ? t[k].title : this._dawn(run) ? t.sunAt(t[k].noun) : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? t.paused(goal) : t.running(goal);
+      this.$(`t-${k}`).textContent = !run ? t[k].title : this._dawn(run) ? t.sunAt(t[k].noun) : !run.running ? t.at(t[k].noun, this._hm(run.at)) : run.paused ? (k === "voi" && run.solar ? t.waitSun : t.paused)(goal) : t.running(goal);
     }
     this.$("b-eau").hidden = !heaters.length;
     this.$("b-bat").classList.toggle("sun", !!F.bat.run);
     this.$("b-eau").classList.toggle("sun", !!F.eau.run || (!F.eau.why && !x?.target_reached && sun >= 500 && soc > floor));
+    this.$("b-voi").hidden = !(a.cars || []).length;
+    this.$("b-voi").style.gridColumn = heaters.length ? "1/-1" : "";
+    this.$("b-voi").classList.toggle("sun", !!F.voi.run);
     /* Fenêtre ouverte : refaite seulement quand le forçage commence, change ou finit */
-    if (this._kind === "fbat" || this._kind === "feau") {
+    if (FORCE[this._kind?.slice(1)] && this._kind[0] === "f") {
       const k = this._kind.slice(1);
       if (this._runKey(k) !== this._shown) this._drawForce(k);
       else this._sum(k);
     }
+  }
+  /* Voiture du suivi de recharge VE ; puissances à la prise */
+  _carForce(a, f, sun) {
+    const t = this._t.f;
+    const cars = a.cars || [];
+    const run = a.forcing?.car;
+    const c = cars.find((x) => x.entity_id === (f.dev || run?.device_id)) || cars[0];
+    const powers = (c?.powers || []).map(Number).filter((x) => x > 0).sort((x, y) => x - y);
+    /* La consommation de la maison compte déjà la voiture */
+    const plug = c?.charging ? this._p(this._s(c.entity_id)?.attributes?.plug_power_entity) || 0 : 0;
+    Object.assign(f, {
+      dev: c?.entity_id, now: num(c?.soc), powers, top: powers.length ? powers[powers.length - 1] : num(c?.power_w), adj: powers.length > 0, src: powers.length > 0,
+      per: num(c?.kwh_per_point), blind: !!c && !c.has_soc, sun: this._sw == null || this._hw == null ? 0 : Math.min(this._sw, sun + plug),
+      warn: c && c.plugged === false ? t.unplugged : "", why: c && !c.online ? t.voi.mute : "",
+    });
+    if (!f.src) f.sol = false;
+    if (f.blind) f.v = 100;
   }
   /* Surplus solaire demandé, soleil couché : SEE attend le lever */
   _dawn(run) {
@@ -892,6 +939,7 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     return d.getTime();
   }
   _power(f) {
+    if (f.powers) return f.p === null || !f.adj ? f.top : f.powers.reduce((x, y) => (Math.abs(y - f.p) < Math.abs(x - f.p) ? y : x));
     return f.top === null ? null : f.adj ? Math.min(f.top, Math.max(this._pmin(f), f.p ?? f.top)) : f.top;
   }
   _pmin(f) {
@@ -907,21 +955,23 @@ ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50
     const foot = `${last && t.reasons[last.reason] ? `<div class="sm mut" style="margin-top:12px">${esc(t.last(this._when(last.at), t.reasons[last.reason]))}</div>` : ""}${k === "bat" ? this._fullLines() : ""}`;
     if (f.run) {
       const goal = `${nf(f.run.target)} ${u}`;
-      const text = this._dawn(f.run) ? t.sunPlanned(T.noun, goal) : !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? t.held(T.noun, goal) : t.active(T.noun, goal);
-      return `<div class="txt"><div>${esc(text)}${f.run.solar ? esc(t.withSun) : ""}${f.run.power_w ? esc(t.withW(W(f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? t.stop : this._t.cancel}</button>${foot}</div>`;
+      const text = this._dawn(f.run) ? t.sunPlanned(T.noun, goal) : !f.run.running ? t.planned(T.noun, this._hm(f.run.at), goal) : f.run.paused ? (k === "voi" && f.run.solar ? t.waiting : t.held)(T.noun, goal) : t.active(T.noun, goal);
+      return `<div class="txt"><div>${esc(text)}${f.run.solar && !(k === "voi" && f.run.paused) ? esc(t.withSun) : ""}${f.run.power_now ?? f.run.power_w ? esc(t.withW(W(f.run.power_now ?? f.run.power_w))) : "."}</div>${f.run.end ? `<div>${esc(t.end(this._hm(f.run.end), num(f.run.cost) === null ? "" : nf(f.run.cost, 2)))}</div>` : ""}<div class="sm err" id="o-e" role="alert"></div><button class="go" data-force="stop" data-k="${k}">${f.run.running ? t.stop : this._t.cancel}</button>${foot}</div>`;
     }
     const cheap = f.sol ? null : this._cheap();
     if (f.begin === "cheap" && !cheap) f.begin = "now";
     const d = new Date(this._at(f));
     const hh = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     const b = (v, l, on) => `<button role="radio" aria-checked="${on}" data-begin="${v}" data-k="${k}">${l}</button>`;
-    const heaters = this._a.heaters || [];
-    return `<div class="txt">${k === "eau" && heaters.length > 1 ? `<div class="h" style="margin-top:0">${t.which}</div><div class="pick" role="radiogroup" aria-label="${t.which}">${heaters.map((h) => `<button role="radio" aria-checked="${h.device_id === f.dev}" data-heater="${esc(h.device_id)}" data-k="eau">${esc(h.name)}</button>`).join("")}</div>` : ""}<div class="row"><span>${T.current}</span><span class="val">${f.now === null ? "—" : `${nf(f.now)} ${u}`}</span></div><div class="row"><span>${t.surplus}</span><span class="val">${W(this._sun ?? null)}</span></div>
+    const list = k === "eau" ? (this._a.heaters || []).map((h) => [h.device_id, h.name]) : k === "voi" ? (this._a.cars || []).map((c) => [c.entity_id, c.name]) : [];
+    const which = k === "voi" ? t.whichCar : t.which;
+    const steps = k === "voi" && f.adj ? `<div class="h">${f.sol ? t.powerMax : T.power}</div><div class="pick" role="radiogroup" aria-label="${T.power}">${f.powers.map((n) => `<button role="radio" aria-checked="${n === this._power(f)}" data-pw="${n}" data-k="voi">${W(n)}</button>`).join("")}</div>` : "";
+    return `<div class="txt">${list.length > 1 ? `<div class="h" style="margin-top:0">${which}</div><div class="pick" role="radiogroup" aria-label="${which}">${list.map(([id, name]) => `<button role="radio" aria-checked="${id === f.dev}" data-heater="${esc(id)}" data-k="${k}">${esc(name)}</button>`).join("")}</div>` : ""}<div class="row"><span>${T.current}</span><span class="val">${f.now === null ? "—" : `${nf(f.now)} ${u}`}</span></div><div class="row"><span>${t.surplus}</span><span class="val">${W((k === "voi" ? f.sun : this._sun) ?? null)}</span></div>
 ${f.src ? `<div class="h">${t.source}</div><div class="pick" role="radiogroup" aria-label="${t.source}"><button role="radio" aria-checked="${!f.sol}" data-src="all" data-k="${k}">${t.srcAll}</button><button role="radio" aria-checked="${!!f.sol}" data-src="sun" data-k="${k}">${t.srcSun}</button></div>` : ""}
 <div class="h">${t.start}</div><div class="pick" role="radiogroup" aria-label="${t.start}">${b("now", t.now, f.begin === "now")}${cheap ? b("cheap", t.cheap, f.begin === "cheap") : ""}${b("60", t.inH(1), false)}${b("120", t.inH(2), false)}<input type="time" data-time data-k="${k}" aria-label="${t.startTime}" value="${f.begin === "now" ? "" : hh}"></div>
-<div class="h">${T.what}</div><div class="pick" role="radiogroup" aria-label="${T.what}">${F.picks.filter((n) => n <= f.hi).map((n) => `<button role="radio" aria-checked="${n === f.v}" data-lev="${n}" data-k="${k}" ${f.now !== null && f.now >= n ? "disabled" : ""}>${n} ${u}</button>`).join("")}</div>
-<div class="sl"><input type="range" data-rl data-k="${k}" min="${F.lo}" max="${f.hi}" step="1" value="${f.v}" aria-label="${T.what}"><b id="o-v"></b></div>
-${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.top ? W(f.top) : "")}</div>` : f.adj ? `<div class="h">${f.sol ? t.powerMax : T.power}</div><div class="sl"><input type="range" data-rp data-k="${k}" min="${this._pmin(f)}" max="${Math.ceil(f.top / 50) * 50}" step="50" value="${this._power(f)}" aria-label="${T.power}"><b id="o-p"></b></div>` : k === "eau" ? `<div class="sm" style="margin-top:8px">${t.fixed(f.top ? W(f.top) : "")}</div>` : ""}
+<div class="h">${T.what}</div><div class="pick" role="radiogroup" aria-label="${T.what}">${F.picks.filter((n) => n <= f.hi).map((n) => `<button role="radio" aria-checked="${n === f.v}" data-lev="${n}" data-k="${k}" ${(f.now !== null && f.now >= n) || (f.blind && n < 100) ? "disabled" : ""}>${n} ${u}</button>`).join("")}</div>
+<div class="sl"><input type="range" data-rl data-k="${k}" ${f.blind ? "disabled" : ""} min="${F.lo}" max="${f.hi}" step="1" value="${f.v}" aria-label="${T.what}"><b id="o-v"></b></div>
+${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.top ? W(f.top) : "")}</div>` : f.adj ? `<div class="h">${f.sol ? t.powerMax : T.power}</div><div class="sl"><input type="range" data-rp data-k="${k}" min="${this._pmin(f)}" max="${Math.ceil(f.top / 50) * 50}" step="50" value="${this._power(f)}" aria-label="${T.power}"><b id="o-p"></b></div>` : k === "eau" ? `<div class="sm" style="margin-top:8px">${t.fixed(f.top ? W(f.top) : "")}</div>` : ""}
 <div class="sm" id="o-s" aria-live="polite" style="margin-top:8px"></div><div class="sm err" id="o-e" role="alert"></div>
 <button class="go" id="o-g" data-force="go" data-k="${k}">${T.title}</button>${foot}</div>`;
   }
@@ -962,12 +1012,14 @@ ${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.t
     else if (done) out.push(t[k].already(nf(f.now)));
     else if (f.sol) {
       const go = f.begin === "now" && a.storage?.sun_up === false ? t.sunrise : start;
-      const per = num(a.full_charge_kwh_per_point);
-      out.push(k === "bat" ? t.batSun(go, f.v, per ? nf((f.v - f.now) * per, 1) : "") : t.eauSun(go, f.v), t.sunEnd);
+      const per = k === "voi" ? f.per : num(a.full_charge_kwh_per_point);
+      if (k === "voi") out.push(t.carSun(go, f.v, per && f.now !== null ? nf((f.v - f.now) * per, 1) : ""), t.carWait);
+      else out.push(k === "bat" ? t.batSun(go, f.v, per ? nf((f.v - f.now) * per, 1) : "") : t.eauSun(go, f.v));
+      out.push(t.sunEnd);
       if (k === "eau") out.push(t.sunCap);
-    } else if (k === "bat") {
-      const per = num(a.full_charge_kwh_per_point);
-      if (per) {
+    } else if (k !== "eau") {
+      const per = k === "voi" ? f.per : num(a.full_charge_kwh_per_point);
+      if (per && p && f.now !== null) {
         const kwh = (f.v - f.now) * per;
         end = at + (kwh / (p / 1000)) * 3600000;
         let cost = 0;
@@ -979,13 +1031,17 @@ ${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.t
       out.push(t.eauSum(start, f.v, c === null || p === null ? "" : nf((c * p) / 1000, 2)));
       if (f.adj && p < f.top) out.push(t.about);
     }
+    if (k === "voi" && !f.why) {
+      if (f.blind) out.push(t.noLevel);
+      if (f.warn && f.begin === "now") out.push(f.warn);
+    }
     if (!f.why && !done && !f.sol) {
       const list = this._tariff()?.attributes?.previsions || [];
-      const sunny = k === "eau" && f.begin === "now" && this._sun >= p;
+      const sunny = k !== "bat" && f.begin === "now" && p !== null && (k === "voi" ? f.sun : this._sun) >= p;
       if (this._hasCheap() && !sunny && list.some((x) => !x.heures_creuses && Date.parse(x.debut) < Math.max(end, at + 1) && at < Date.parse(x.fin))) out.push(t.dear);
-      const other = this._f[k === "bat" ? "eau" : "bat"].run;
+      const others = Object.keys(FORCE).filter((x) => x !== k).reduce((w, x) => w + (this._f[x].run ? this._f[x].run.power_w || 2000 : 0), 0);
       const lim = num(a.import_limit);
-      if (lim && p + (other ? other.power_w || 2000 : 0) + (f.begin === "now" ? this._hw || 0 : 0) > lim) out.push(t.limit);
+      if (lim && p + others + (f.begin === "now" ? this._hw || 0 : 0) > lim) out.push(t.limit);
     }
     this.$("o-s").innerHTML = out.map((x) => `<div>${esc(x)}</div>`).join("");
     this.$("o-g").disabled = !!f.why || done || this._sending;
@@ -1013,9 +1069,10 @@ ${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.t
       f.p = null;
       this._force(this._a, this._s(this._see.auto_control)?.state === "on");
     } else if (b.dataset.src) f.sol = b.dataset.src === "sun";
+    else if (b.dataset.pw) f.p = Number(b.dataset.pw);
     else if (b.dataset.lev) f.v = Number(b.dataset.lev);
     else f.begin = /^\d+$/.test(b.dataset.begin) ? Date.now() + Number(b.dataset.begin) * 60000 : b.dataset.begin;
-    const [name, val] = ["heater", "src", "lev", "begin"].map((n) => [n, b.dataset[n]]).find((x) => x[1] !== undefined);
+    const [name, val] = ["heater", "src", "pw", "lev", "begin"].map((n) => [n, b.dataset[n]]).find((x) => x[1] !== undefined);
     this._drawForce(k);
     [...this.$("pop").querySelectorAll(`[data-${name}]`)].find((x) => x.dataset[name] === val)?.focus();
   }
@@ -1026,12 +1083,12 @@ ${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.t
     try {
       if (b.dataset.force === "stop") await this._call(SEE, "cancel_forcing", { what: [FORCE[k].kind] });
       else {
-        const data = k === "bat" ? { target_soc: f.v } : { temperature: f.v, device_id: f.dev };
+        const data = { bat: { target_soc: f.v }, eau: { temperature: f.v, device_id: f.dev }, voi: { target_soc: f.v, entity_id: f.dev } }[k];
         if (f.begin !== "now") data.at = new Date(this._at(f)).toISOString();
         const p = this._power(f);
         if (f.adj && p < f.top && !(k === "eau" && f.sol)) data.power_w = p;
         if (f.sol) data.solar_only = true;
-        await this._call(SEE, k === "bat" ? "force_charge" : "force_heating", data);
+        await this._call(SEE, { bat: "force_charge", eau: "force_heating", voi: "force_car_charge" }[k], data);
         f.begin = "now";
       }
       this._close();
@@ -1371,12 +1428,12 @@ ${k === "eau" && f.sol ? `<div class="sm" style="margin-top:8px">${t.follows(f.t
     this._from = from;
     this._kind = kind;
     const router = this._routers.find((r) => r.id === id);
-    const title = { plan: t.plan, conseil: t.advice, batterie: t.battery, routeur: router?.name || t.router, fbat: t.f.bat.title, feau: t.f.eau.title, conso: t.dev.title }[kind];
+    const title = { plan: t.plan, conseil: t.advice, batterie: t.battery, routeur: router?.name || t.router, fbat: t.f.bat.title, feau: t.f.eau.title, fvoi: t.f.voi.title, conso: t.dev.title }[kind];
     this.$("pop").innerHTML = `<div class="ov" data-close></div><div class="dg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dh"><button data-close>${t.back}</button><span>${esc(title)}</span></div><div class="db"></div><div class="df"><button data-close>${t.back}</button></div></div>`;
     const body = this.$("pop").querySelector(".db");
     if (kind === "conseil") body.innerHTML = this._advice();
     else if (kind === "conso") body.innerHTML = this._devBody();
-    else if (kind === "fbat" || kind === "feau") this._drawForce(kind.slice(1));
+    else if (["fbat", "feau", "fvoi"].includes(kind)) this._drawForce(kind.slice(1));
     else {
       const [tag, conf] = {
         plan: ["chef-orchestre-card", { show_chart: true, show_modes: true, show_settings: true }],

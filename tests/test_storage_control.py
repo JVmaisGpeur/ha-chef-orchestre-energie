@@ -43,6 +43,7 @@ def sc(monkeypatch):
     src.state_str = lambda hass, eid: hass.values.get(eid)
     src.device_name = lambda hass, dev: dev
     src.find_entities = lambda *a, **k: {}
+    src.ev_vehicles = lambda hass, domain, keys: hass.cars
     pkg.sources = src
     for name, mod in {**ha, "coe_pkg": pkg, "coe_pkg.sources": src}.items():
         monkeypatch.setitem(sys.modules, name, mod)
@@ -55,9 +56,10 @@ def sc(monkeypatch):
 class Hass:
     def __init__(self):
         self.values, self.attrs, self.calls = {}, {}, []
+        self.cars = []  # voitures du suivi de recharge (test_voiture.py)
         self.states = types.SimpleNamespace(
             get=lambda e: types.SimpleNamespace(state=self.values[e], attributes=self.attrs.get(e, {})) if e in self.values else None)
-        self.services = types.SimpleNamespace(async_call=self._call)
+        self.services = types.SimpleNamespace(async_call=self._call, has_service=lambda d, s: bool(self.cars))
 
     async def _call(self, _domain, _service, data, blocking=False):
         self.calls.append((data["entity_id"], data["value"]))
@@ -83,7 +85,7 @@ def see(sc, **values):
             self.router_entities = {"r1": {
                 "connected": "conn", "water_temperature": "temp", "routed_power": "routed", "force_opening": OUV}}
             self._store = types.SimpleNamespace(async_save=self._async_save)
-            self.router_decisions = {}
+            self.router_decisions, self.router_status = {}, []
             self._storage_init()
             self.peak_entity = CONTRAT
             self.min_entities = {"charge_power_min": MINC, "discharge_power_min": "min_decharge"}

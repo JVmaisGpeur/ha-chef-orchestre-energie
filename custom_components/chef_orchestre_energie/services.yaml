@@ -170,6 +170,47 @@ force_heating:
       selector:
         boolean:
 
+force_car_charge:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: chef_orchestre_energie
+    entity_id:
+      required: false
+      selector:
+        entity:
+          filter:
+            integration: ev_charge_tracker
+            domain: binary_sensor
+    target_soc:
+      required: true
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    at:
+      required: false
+      selector:
+        datetime:
+    power_w:
+      required: false
+      selector:
+        number:
+          min: 300
+          max: 20000
+          step: 50
+          mode: box
+          unit_of_measurement: W
+    solar_only:
+      required: false
+      default: false
+      selector:
+        boolean:
+
 cancel_forcing:
   fields:
     config_entry_id:
@@ -186,6 +227,7 @@ cancel_forcing:
           options:
             - "battery"
             - "water"
+            - "car"
 
 set_card_devices:
   fields:

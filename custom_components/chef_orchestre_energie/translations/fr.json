@@ -485,7 +485,8 @@
     "forcing_kind": {
       "options": {
         "battery": "Charge de la batterie",
-        "water": "Chauffe de l'eau"
+        "water": "Chauffe de l'eau",
+        "car": "Charge de la voiture"
       }
     }
   },
@@ -889,6 +890,24 @@
     },
     "notify_force_thermostat": {
       "message": "Le ballon ne chauffe plus : son thermostat a sans doute coupé avant la température demandée. SEE reprend la gestion automatique."
+    },
+    "force_no_car": {
+      "message": "Aucune voiture n'est reliée à SEE : il faut le suivi de recharge VE 1.7.0 ou plus récent, avec une prise qu'il commande."
+    },
+    "force_car_silent": {
+      "message": "Le suivi de recharge de la voiture ne répond pas."
+    },
+    "force_car_no_level": {
+      "message": "Le niveau de la batterie de la voiture n'est pas connu : seule une charge à 100 % est possible."
+    },
+    "force_car_no_power": {
+      "message": "La puissance de charge de cette voiture n'est pas réglable : le surplus solaire seul n'est pas possible."
+    },
+    "notify_force_missed_car": {
+      "message": "La charge de la voiture demandée n'a pas pu partir à l'heure choisie. Relancez-la si besoin."
+    },
+    "notify_force_stopped_car": {
+      "message": "La charge de la voiture demandée s'est arrêtée avant le niveau voulu : la voiture ne prend pas la charge (câble débranché ?), le suivi ne répond plus, ou la charge est trop longue."
     }
   },
   "services": {
@@ -1050,6 +1069,36 @@
         }
       }
     },
+    "force_car_charge": {
+      "name": "Charger la voiture",
+      "description": "Charge la voiture jusqu'au niveau voulu, par le suivi de recharge VE (1.7.0 ou plus récent) : à la puissance choisie, ou avec le surplus solaire seulement. La puissance baisse, puis la charge attend, si la puissance souscrite est presque atteinte.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Laissez vide pour toutes."
+        },
+        "entity_id": {
+          "name": "Voiture",
+          "description": "Entité « En charge » du suivi. Laissez vide pour la première voiture."
+        },
+        "target_soc": {
+          "name": "Niveau",
+          "description": "Niveau de batterie où s'arrêter. 100 : charge complète."
+        },
+        "at": {
+          "name": "Départ",
+          "description": "Date et heure de départ. Vide : tout de suite."
+        },
+        "power_w": {
+          "name": "Puissance",
+          "description": "Puissance à la prise en watts, à ne pas dépasser. Vide : pleine puissance. Sans effet si la voiture ne sait pas la régler."
+        },
+        "solar_only": {
+          "name": "Surplus solaire seulement",
+          "description": "La voiture prend le surplus avant les batteries et l'eau, et attend quand il n'y en a pas assez. Demande une voiture dont la puissance se règle. Arrêt au plus tard au coucher du soleil ; demandée la nuit, la charge part au lever du soleil."
+        }
+      }
+    },
     "cancel_forcing": {
       "name": "Annuler un forçage",
       "description": "Arrête ou annule la charge ou la chauffe demandée. SEE reprend la gestion automatique.",
@@ -1060,7 +1109,7 @@
         },
         "what": {
           "name": "Quoi",
-          "description": "Vide : les deux."
+          "description": "Vide : toutes les demandes."
         }
       }
     },

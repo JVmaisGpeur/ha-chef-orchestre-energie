@@ -843,6 +843,94 @@ async def test_v160_stockage_et_forcages(hass: HomeAssistant) -> None:
     assert ecrit("number.batterie_test_peak_limit")[-1] == 0
 
 
+async def test_v180_charger_la_voiture(hass: HomeAssistant, hass_storage) -> None:
+    """v1.8.0 : « Charger la voiture » par un suivi de recharge fictif, plan, annulation et suppression."""
+    from datetime import timedelta
+
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.util import dt as dt_util
+
+    dev = _environnement(hass)
+    reg = er.async_get(hass)
+    bat = hass.config_entries.async_entries("zendure_local")[0]
+    for key, valeur, maxi in (("charge_power_limit", "2400", 2400), ("discharge_power_limit", "2400", 2400), ("excluded_power", "0", 12000)):
+        ent = reg.async_get_or_create(
+            "number", "zendure_local", f"TESTSN0001_{key}", config_entry=bat, device_id=dev,
+            translation_key=key, suggested_object_id=f"batterie_test_{key}")
+        hass.states.async_set(ent.entity_id, valeur, {"max": maxi})
+    entry = await _assistant(hass)
+    orch = entry.runtime_data
+    with pytest.raises(ServiceValidationError):  # pas de voiture : refus expliqué
+        await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80}, blocking=True)
+
+    voiture = MockConfigEntry(domain="ev_charge_tracker", title="Exemple")
+    voiture.add_to_hass(hass)
+    vdev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=voiture.entry_id, identifiers={("ev_charge_tracker", "exemple")}, name="Exemple").id
+    ids = {}
+    for domain, key in (("binary_sensor", "en_charge"), ("sensor", "niveau_batterie"), ("sensor", "energie_restante"), ("sensor", "duree_restante")):
+        ids[key] = reg.async_get_or_create(
+            domain, "ev_charge_tracker", f"exemple_{key}", config_entry=voiture, device_id=vdev,
+            translation_key=key, suggested_object_id=f"exemple_{key}").entity_id
+
+    def etat(charge: bool, prise: str, niveau: float = 50) -> None:
+        hass.states.async_set("switch.prise_exemple", prise)
+        hass.states.async_set("sensor.prise_exemple", "1100" if charge else "0", {"unit_of_measurement": "W"})
+        hass.states.async_set(ids["niveau_batterie"], str(niveau), {"unit_of_measurement": "%"})
+        hass.states.async_set(ids["energie_restante"], "2.4", {"unit_of_measurement": "kWh"})
+        hass.states.async_set(ids["duree_restante"], "72", {"unit_of_measurement": "min"})
+        hass.states.async_set(ids["en_charge"], "on" if charge else "off", {
+            "plug_switch_entity": "switch.prise_exemple", "plug_power_entity": "sensor.prise_exemple", "has_soc": True,
+            "plugged": True, "charge_powers": [700, 1100, 1500, 2000], "display_name": "Exemple", "default_target": 80})
+
+    etat(False, "off")
+    departs = async_mock_service(hass, "ev_charge_tracker", "start_charge")
+    arrets = async_mock_service(hass, "ev_charge_tracker", "stop_charge")
+    async_mock_service(hass, "ev_charge_tracker", "set_charge_power")
+    plan = next(e for u, e in _entites(hass, entry).items() if u.endswith("_night_plan"))
+
+    # Départ choisi : dans le plan, rien n'est lancé
+    depart = dt_util.now() + timedelta(hours=5)
+    await hass.services.async_call(
+        DOMAIN, "force_car_charge", {"target_soc": 80, "at": depart, "power_w": 1100, "entity_id": ids["en_charge"]}, blocking=True)
+    await hass.async_block_till_done()
+    assert not departs and orch.car_planned()[3] == 1100
+    prevues = orch._ev_read(dt_util.now())
+    assert len(prevues) == 1 and round((prevues[0].end - prevues[0].start).total_seconds() / 60) == 131  # 2,4 kWh à 1100 W
+    attrs = hass.states.get(plan).attributes
+    assert attrs["cars"][0]["soc"] == 50 and not attrs["forcing"]["car"]["running"]
+
+    # Tout de suite, puis annulé
+    await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "power_w": 1100}, blocking=True)
+    await hass.async_block_till_done()
+    assert departs[-1].data == {"entity_id": ids["en_charge"], "target_soc": 80, "power": 1100}
+    etat(True, "on")
+    await hass.async_block_till_done()
+    await hass.services.async_call(DOMAIN, "cancel_forcing", {"what": "car"}, blocking=True)
+    await hass.async_block_till_done()
+    assert len(arrets) == 1 and not orch.forces
+
+    # Au surplus : les batteries ne couvrent pas la voiture ; SEE supprimé, la charge est arrêtée
+    await hass.services.async_call("switch", "turn_on", {
+        "entity_id": next(e for u, e in _entites(hass, entry).items() if u.endswith("_auto_control"))}, blocking=True)
+    nombres = async_mock_service(hass, "number", "set_value")
+    async_mock_service(hass, "select", "select_option")
+    orch._sun_up = lambda: True
+    hass.states.async_set("sensor.puissance_tableau", "-100", {"device_class": "power", "unit_of_measurement": "W"})
+    await hass.services.async_call(DOMAIN, "force_car_charge", {"target_soc": 80, "solar_only": True}, blocking=True)
+    await hass.async_block_till_done()
+    await orch._control_tick()
+    await hass.async_block_till_done()
+    assert orch.car_pilot.on and orch._ev_read(dt_util.now()) == []
+    exclus = [c.data["value"] for c in nombres if c.data["entity_id"] == "number.batterie_test_excluded_power"]
+    assert exclus and exclus[-1] == 1100
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(arrets) == 2
+
+
 async def test_v161_mise_a_jour_depuis_la_160(hass: HomeAssistant, hass_storage) -> None:
     """v1.6.1 : options inutiles retirées, sans perdre la réserve ni toucher aux autres réglages."""
     _environnement(hass)

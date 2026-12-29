@@ -138,6 +138,9 @@
     },
     "set_card_devices": {
       "service": "mdi:home-lightning-bolt"
+    },
+    "force_car_charge": {
+      "service": "mdi:car-electric"
     }
   }
 }

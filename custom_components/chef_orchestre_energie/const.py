@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "chef_orchestre_energie"
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 PLATFORMS = ["binary_sensor", "button", "datetime", "number", "select", "sensor", "switch", "time"]
 
 # Intégrations lues et versions minimales (contrats, interface 1)
@@ -71,6 +71,7 @@ PAYBACK_WEAR_KEY = "cycle_wear"  # ≥ 1.0.5 ; jamais `storage_cost`, qui monte 
 # v1.4.11 : suivi de charge VE (ha-ev-charge-tracker, facultatif), lu par translation_key
 EV_DOMAIN = "ev_charge_tracker"
 EV_KEYS = ("en_charge", "depart_programme", "energie_restante", "duree_restante", "arret_programme")
+EV_CAR_KEYS = ("en_charge", "niveau_batterie", "energie_restante", "duree_restante")  # v1.8.0 : « Charger la voiture »
 
 # ha-routeur-f1atb (domaine f1atb_routeur) : contrat de pilotage externe
 ROUTER_DOMAIN = "f1atb_routeur"
@@ -252,6 +253,7 @@ SERVICE_DISMISS_SOLAR_NOTICE = "dismiss_solar_notice"
 # v1.6.0 : boutons « Charger la batterie » et « Chauffer l'eau », appareils de la carte
 SERVICE_FORCE_CHARGE = "force_charge"
 SERVICE_FORCE_HEATING = "force_heating"
+SERVICE_FORCE_CAR = "force_car_charge"  # v1.8.0
 SERVICE_CANCEL_FORCING = "cancel_forcing"
 SERVICE_SET_CARD_DEVICES = "set_card_devices"
 SERVICE_SEND_MESSAGE = "send_message"  # v1.5.0 : envoyer un message tout de suite, pour l'essayer

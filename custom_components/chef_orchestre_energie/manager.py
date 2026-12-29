@@ -895,8 +895,8 @@ class Orchestrator(StorageMixin, PrecisionMixin):
         charges: list[ev_logic.EvCharge] = []
         for car in src.ev_vehicles(self.hass, EV_DOMAIN, EV_KEYS):
             main = self.hass.states.get(car.get("en_charge", ""))
-            if main is None:
-                continue
+            if main is None or car["en_charge"] == self.car_solar_device:
+                continue  # v1.8.0 : au surplus solaire, rien à réserver
             plan = self.hass.states.get(car.get("depart_programme", ""))
             if plan is not None:
                 c = ev_logic.from_scheduled(car["depart_programme"], plan.state, dict(plan.attributes), dt_util.parse_datetime)
@@ -914,6 +914,12 @@ class Orchestrator(StorageMixin, PrecisionMixin):
                 )
                 if c is not None:
                     charges.append(c)
+        asked = self.car_planned()  # v1.8.0 : « Charger la voiture », départ choisi
+        if asked is not None:
+            source, start, kwh, watts = asked
+            c = ev_logic.window(source, ev_logic.SCHEDULED, start, None, kwh, watts)
+            if c is not None:
+                charges.append(c)
         return charges
 
     def _apply_ev(self, steps: list[Step], battery: Battery, now: datetime, margin_fraction: float) -> None:
@@ -1813,7 +1819,7 @@ class Orchestrator(StorageMixin, PrecisionMixin):
             no_discharge = False  # jamais de puissance bloquée à 0 W pendant une calibration
         maxc = self._entity_max(self.ceiling_entities.get("charge_power_limit"))
         maxd = self._entity_max(self.ceiling_entities.get("discharge_power_limit"))
-        self.excluded_w = self._excluded_power_w()
+        self.excluded_w = self._excluded_power_w() + self.car_solar_w()  # v1.8.0 : voiture au surplus
         lv, force, hold = self.levels, self.battery_forced, self._update_level_hold()
         if force is None and self._battery_mode != MODE_GRID_CHARGE:
             force = self.battery_solar  # v1.7.0 : même règle, puissance choisie avant toute autre limite

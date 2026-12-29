@@ -485,7 +485,8 @@
     "forcing_kind": {
       "options": {
         "battery": "Battery charge",
-        "water": "Water heating"
+        "water": "Water heating",
+        "car": "Car charge"
       }
     }
   },
@@ -889,6 +890,24 @@
     },
     "notify_force_thermostat": {
       "message": "The tank no longer heats: its thermostat probably cut off before the requested temperature. SEE is back in automatic control."
+    },
+    "force_no_car": {
+      "message": "No car is connected to SEE: the EV charge tracker 1.7.0 or later is needed, with a plug it controls."
+    },
+    "force_car_silent": {
+      "message": "The car's charge tracker does not respond."
+    },
+    "force_car_no_level": {
+      "message": "The car's battery level is not known: only a charge to 100 % is possible."
+    },
+    "force_car_no_power": {
+      "message": "This car's charging power cannot be set: solar surplus only is not possible."
+    },
+    "notify_force_missed_car": {
+      "message": "The requested car charge could not start at the chosen time. Start it again if needed."
+    },
+    "notify_force_stopped_car": {
+      "message": "The requested car charge stopped before the chosen level: the car does not take the charge (cable unplugged?), the tracker no longer responds, or the charge is too long."
     }
   },
   "services": {
@@ -1050,6 +1069,36 @@
         }
       }
     },
+    "force_car_charge": {
+      "name": "Charge the car",
+      "description": "Charges the car to the requested level, through the EV charge tracker (1.7.0 or later): at the chosen power, or with the solar surplus only. The power is lowered, then the charge waits, if the subscribed power is nearly reached.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Instance",
+          "description": "Leave empty for all."
+        },
+        "entity_id": {
+          "name": "Car",
+          "description": "The tracker's \"Charging\" entity. Leave empty for the first car."
+        },
+        "target_soc": {
+          "name": "Level",
+          "description": "Battery level to stop at. 100: full charge."
+        },
+        "at": {
+          "name": "Start",
+          "description": "Start date and time. Empty: right now."
+        },
+        "power_w": {
+          "name": "Power",
+          "description": "Power at the plug in watts, not to be exceeded. Empty: full power. No effect if the car cannot set it."
+        },
+        "solar_only": {
+          "name": "Solar surplus only",
+          "description": "The car takes the surplus before the batteries and the water, and waits when there is not enough. Requires a car whose power can be set. Stops at sunset at the latest; asked at night, the charge starts at sunrise."
+        }
+      }
+    },
     "cancel_forcing": {
       "name": "Cancel a forced action",
       "description": "Stops or cancels the requested charge or heating. SEE goes back to automatic control.",
@@ -1060,7 +1109,7 @@
         },
         "what": {
           "name": "What",
-          "description": "Empty: both."
+          "description": "Empty: all requests."
         }
       }
     },

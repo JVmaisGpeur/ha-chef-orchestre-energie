@@ -179,7 +179,7 @@ devices:                       # facultatif, 4 au plus
 Refaite en 1.6.0. Les anciennes options (`show_tariff`, `gauge_warn`…) sont acceptées et sans effet : rien à changer dans vos tableaux de bord.
 
 - **En haut** : une alerte s'il y en a une, l'interrupteur « Gestion automatique », le prix du moment avec sa période. Avec **Tempo**, la couleur d'aujourd'hui et celle de demain (confirmée, prévue ou pas encore connue).
-- **Commandes** : « Détail du plan », « Conseil du jour », « Charger la batterie », « Chauffer l'eau », et les interrupteurs des batteries et du routeur. Chaque fenêtre se referme sur la carte.
+- **Commandes** : « Détail du plan », « Conseil du jour », « Charger la batterie », « Chauffer l'eau », « Charger la voiture », et les interrupteurs des batteries et du routeur. Chaque fenêtre se referme sur la carte.
 - **Puissance instantanée** : la maison au centre, le soleil, le réseau, les batteries et jusqu'à 4 gros consommateurs. Les points sont plus nombreux et plus rapides quand la puissance monte. Les appareils choisis sont gardés par SEE : les mêmes sur tous vos écrans.
 - **Énergie de la journée** : par demi-heure, selon la provenance. Les compteurs viennent du tableau Énergie de Home Assistant.
 - **Stockage** : niveau, réserve, niveaux et puissances voulus.
@@ -194,6 +194,7 @@ Deux demandes qui passent **avant** la gestion automatique, depuis la carte ou p
 - **Charger la batterie** : heure de départ, niveau, puissance (300 W au maximum de la batterie). La carte annonce la fin, l'énergie et le coût, et prévient si c'est en dehors des heures creuses.
 - **Surplus solaire seulement** (depuis la 1.7.0) : choisissez l'énergie à utiliser dans la fenêtre « Chauffer l'eau ». Le même choix apparaît dans « Charger la batterie » seulement si le réglage est « Routeur d'abord » : avec « Batteries toujours d'abord », la batterie prend déjà le surplus en premier. Avec ce choix, rien n'est acheté au réseau pour la charge ou la chauffe. La batterie passe avant l'eau quand c'est elle qui est demandée (ou les deux), et l'eau avant la batterie quand elle est demandée seule. Pour l'eau, le routeur règle lui-même la puissance et garde sa limite de température au soleil. Arrêt au plus tard au coucher du soleil ; une demande faite la nuit part au lever.
 - **Chauffer l'eau** (routeur F1ATB avec une sonde de température) : heure de départ, température de 30 à 65 °C, puissance. La puissance passe par l'ouverture de la marche forcée du routeur : elle est approximative, et le réglage d'avant est rendu à la fin. Les batteries ne se vident pas dans le ballon, sauf si vous l'avez déclaré « alimenté par les batteries ».
+- **Charger la voiture** (depuis la 1.8.0, avec le [suivi de recharge VE](https://github.com/JVmaisGpeur/ha-ev-charge-tracker) 1.7.0 ou plus récent qui commande une prise) : heure de départ, niveau, puissance à la prise si la voiture sait la régler. Avec « Surplus solaire seulement », la voiture prend le surplus avant la batterie et l'eau ; SEE règle sa puissance selon le soleil, et met la charge en pause pendant au moins 10 minutes quand il n'y en a pas assez. Un nuage peut faire acheter un peu de courant pendant quelques minutes. L'arrêt passe toujours par le suivi, en douceur. Ce bouton ne dépend pas de « Gestion automatique ».
 - **Au-dessus de vos demandes** : la limite du contrat (la chauffe attend si la maison en approche), les limites des batteries et le thermostat du ballon.
 - **Fin** : niveau ou température atteints, arrêt demandé, mesure absente plus de 10 minutes, thermostat du ballon coupé, ou 8 heures de chauffe. Un départ manqué de plus de 2 heures est abandonné. Hors fin normale ou annulation, vous êtes prévenu. SEE reprend ensuite sa gestion automatique.
 
@@ -209,7 +210,13 @@ data:
   temperature: 55
   # device_id : le routeur, s'il y en a plusieurs
 ---
-action: chef_orchestre_energie.cancel_forcing   # what: battery, water ; sans rien : les deux
+action: chef_orchestre_energie.force_car_charge
+data:
+  target_soc: 80
+  solar_only: true
+  # entity_id : la voiture, s'il y en a plusieurs
+---
+action: chef_orchestre_energie.cancel_forcing   # what: battery, water, car ; sans rien : toutes
 ```
 
 ## Carte détaillée du plan
@@ -235,7 +242,7 @@ Chauffe-eau, PAC, VE… déclarés dans les options avec leur puissance, et si p
 
 ### Voiture : charge programmée ou en cours (v1.4.11)
 
-Si le suivi de recharge VE (1.5.0 ou plus récent pour les charges programmées) est installé, SEE lit chaque voiture et met sa charge dans le plan, sans rien commander à la voiture :
+Si le suivi de recharge VE (1.5.0 ou plus récent pour les charges programmées) est installé, SEE lit chaque voiture et met sa charge dans le plan. SEE ne commande la voiture que si vous le demandez avec « Charger la voiture » (1.8.0) :
 
 - **en heures creuses**, la charge compte dans la puissance tirée du réseau, comme un gros consommateur : la recharge des batteries ralentit pour ne pas dépasser la puissance visée, et la nuit sur batterie ne vide pas les batteries dans la voiture (au prix creux, ce serait de l'énergie rachetée plus tard avec des pertes) ;
 - **en heures pleines**, l'énergie que les batteries peuvent fournir est gardée pour cette heure-là (elle entre dans le besoin de la nuit) ; au-delà de leur puissance, le réseau complète ; le soleil du moment couvre d'abord la voiture.

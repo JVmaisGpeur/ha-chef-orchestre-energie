@@ -16,6 +16,8 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from . import forcing, sources as src
+from .car_control import CarMixin
+from .carcharge import CarPilot
 from .const import (
     BATTERY_DOMAIN,
     CARD_DEVICES_MAX,
@@ -27,7 +29,7 @@ from .const import (
     LOAD_ROUTER,
     POWER_MIN_KEYS,
 )
-from .forcing import BATTERY, PAUSE, RUN, STOP, WAIT, WATER, Force
+from .forcing import BATTERY, CAR, PAUSE, RUN, STOP, WAIT, WATER, Force
 from .fullcharge import ACTION_NOW, ACTION_TONIGHT
 from .levels import (
     LEVEL_FULL,
@@ -51,7 +53,7 @@ R_FORCED, R_FORCED_PAUSE = "forced_heat", "forced_pause"
 WATER_HEATER = "water_heater"
 
 
-class StorageMixin:
+class StorageMixin(CarMixin):
     """Ajouté à SEE (manager.Orchestrator)."""
 
     def _storage_init(self) -> None:
@@ -70,6 +72,7 @@ class StorageMixin:
         self.peak_state = "off"
         self.opening_memo: dict[str, dict[str, Any]] = {}  # routeur → ouverture d'origine
         self._physical_charge_w: float | None = None
+        self._car_init()
 
     def _storage_restore(self, data: dict) -> None:
         self.levels = Levels.load(data.get("levels"))
@@ -79,6 +82,8 @@ class StorageMixin:
                 self.forces[force.kind] = force
                 self._water_ceiling = self._water_ceiling or (force.solar and force.kind == WATER)
         self.card_devices = [d for d in data.get("card_devices") or [] if isinstance(d, str)][:CARD_DEVICES_MAX]
+        if CAR in self.forces:
+            self.car_pilot = CarPilot.load(data.get("car_pilot"))
         self.peak_written = data.get("peak_written")
         self.force_return = bool(data.get("force_return"))
         self.opening_memo = {k: dict(v) for k, v in (data.get("opening_memo") or {}).items() if isinstance(v, dict)}
@@ -87,6 +92,7 @@ class StorageMixin:
         return {
             "levels": self.levels.dump(),
             "forces": [f.dump() for f in self.forces.values()],
+            "car_pilot": self.car_pilot.dump() if CAR in self.forces else None,
             "card_devices": self.card_devices,
             "peak_written": self.peak_written,
             "force_return": self.force_return,
@@ -411,7 +417,14 @@ class StorageMixin:
         """Fait avancer les forçages ; True si l'un d'eux a démarré, s'est arrêté ou mis en pause."""
         changed = False
         for kind, force in list(self.forces.items()):
-            if kind == BATTERY:
+            if self.forces.get(kind) is not force:
+                continue  # remplacé ou annulé pendant l'attente d'un ordre
+            if kind == CAR:
+                state, reason = await self._async_step_car(force, now)
+                if self.forces.get(kind) is not force:
+                    changed = True
+                    continue
+            elif kind == BATTERY:
                 if not self.battery_piloted:
                     await self._async_end_force(kind, None)
                     changed = True
@@ -463,6 +476,8 @@ class StorageMixin:
             await self._async_restore_opening(force.device)
         if kind == BATTERY and force.started is not None:
             self.force_return = True
+        if kind == CAR:
+            await self._async_end_car(force, reason)
         self._save()
 
     async def _async_notify_forces(self) -> None:
@@ -561,7 +576,11 @@ class StorageMixin:
             out[BATTERY].update(
                 end=forced.end.isoformat(), kwh=forced.grid_kwh, cost=forced.cost, peak_kwh=forced.peak_kwh
             )
+        car = self.car_attributes()
+        if out[CAR] is not None:
+            out[CAR].update(car["forcing"])
         return {
+            "cars": car["cars"],  # v1.8.0
             "storage": {
                 "reserve_on": lv.reserve_on,
                 "reserve_soc": self.reserve_soc,

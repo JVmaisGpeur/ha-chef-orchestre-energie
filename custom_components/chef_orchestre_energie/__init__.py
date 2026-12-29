@@ -26,6 +26,7 @@ from .const import (
     SERVICE_FULL_CHARGE,
     SERVICE_CAMERA_ZONES,
     SERVICE_CANCEL_FORCING,
+    SERVICE_FORCE_CAR,
     SERVICE_FORCE_CHARGE,
     SERVICE_FORCE_HEATING,
     SERVICE_SET_CARD_DEVICES,
@@ -38,6 +39,7 @@ from .const import (
     STORE_VERSION,
 )
 from .cleanup import async_delete_issues, async_watch_removed_services, without_obsolete
+from .car_control import async_stop_removed
 from .forcing import KINDS, WATER_MAX_C, WATER_MIN_C
 from .manager import Orchestrator
 
@@ -89,6 +91,17 @@ SCHEMA_FORCE_HEATING = vol.Schema(
         vol.Optional("at"): cv.datetime,
         vol.Optional("power_w"): FORCE_POWER,
         vol.Optional("solar_only", default=False): cv.boolean,  # v1.7.0
+    }
+)
+# v1.8.0
+SCHEMA_FORCE_CAR = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Required("target_soc"): vol.All(vol.Coerce(float), vol.Range(min=10, max=100)),
+        vol.Optional("at"): cv.datetime,
+        vol.Optional("power_w"): FORCE_POWER,
+        vol.Optional("solar_only", default=False): cv.boolean,
     }
 )
 SCHEMA_CANCEL_FORCING = vol.Schema(
@@ -206,6 +219,13 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
                 call.data["solar_only"],
             )
 
+    async def _force_car(call: ServiceCall) -> None:
+        for orch in _targets(hass, call):
+            await orch.async_force_car(
+                call.data["target_soc"], call.data.get("at"), call.data.get("power_w"), call.data.get("entity_id"),
+                call.data["solar_only"],
+            )
+
     async def _cancel_forcing(call: ServiceCall) -> None:
         for orch in _targets(hass, call):
             await orch.async_cancel_forcing(call.data.get("what"))
@@ -216,6 +236,7 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 
     hass.services.async_register(DOMAIN, SERVICE_FORCE_CHARGE, _force_charge, SCHEMA_FORCE_CHARGE)
     hass.services.async_register(DOMAIN, SERVICE_FORCE_HEATING, _force_heating, SCHEMA_FORCE_HEATING)
+    hass.services.async_register(DOMAIN, SERVICE_FORCE_CAR, _force_car, SCHEMA_FORCE_CAR)
     hass.services.async_register(DOMAIN, SERVICE_CANCEL_FORCING, _cancel_forcing, SCHEMA_CANCEL_FORCING)
     hass.services.async_register(DOMAIN, SERVICE_SET_CARD_DEVICES, _set_card_devices, SCHEMA_SET_CARD_DEVICES)
     return True
@@ -249,7 +270,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ChefConfigEntry) -> boo
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """v1.6.1 : intégration supprimée, ses données et ses messages dans Réparations partent aussi."""
-    await Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
+    store = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+    await async_stop_removed(hass, await store.async_load())  # v1.8.0
+    await store.async_remove()
     async_delete_issues(hass, entry)
 
 

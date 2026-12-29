@@ -7,6 +7,8 @@ thermostat du ballon restent au-dessus.
 
 v1.7.0 : « surplus solaire seulement ». Rien n'est acheté au réseau pour la charge ou la
 chauffe ; elle passe avant l'autre usage du surplus et s'arrête au coucher du soleil.
+
+v1.8.0 : « Charger la voiture ». La puissance et les pauses sont décidées dans carcharge.py.
 """
 
 from __future__ import annotations
@@ -14,8 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-BATTERY, WATER = "battery", "water"
-KINDS = (BATTERY, WATER)
+BATTERY, WATER, CAR = "battery", "water", "car"
+KINDS = (BATTERY, WATER, CAR)
 
 LATE_MAX = timedelta(hours=2)  # départ manqué de plus de 2 h : abandonné
 PAST_OK = timedelta(minutes=5)  # heure saisie à l'instant
@@ -24,7 +26,7 @@ SOLAR_LATE_MAX = timedelta(hours=24)  # v1.7.0 : demandé le soir, « surplus so
 SOLAR_RUN_MAX = timedelta(hours=18)  # le coucher du soleil arrête avant
 GIVE_BACK = timedelta(minutes=5)  # surplus laissé par le ballon : rendu aux batteries
 SURPLUS_W = 200.0  # surplus que le ballon devrait prendre
-RUN_MAX = {BATTERY: timedelta(hours=24), WATER: timedelta(hours=8)}
+RUN_MAX = {BATTERY: timedelta(hours=24), WATER: timedelta(hours=8), CAR: timedelta(hours=48)}
 MUTE_MAX = timedelta(minutes=10)  # sonde ou batterie muette : on ne force pas à l'aveugle
 IDLE_MAX = timedelta(minutes=20)  # ballon qui ne prend plus rien : son thermostat a coupé
 IDLE_W = 100.0
@@ -38,7 +40,8 @@ WAIT, RUN, PAUSE, STOP = "wait", "run", "pause", "stop"
 # Raisons de fin
 DONE, MISSED, MUTE, THERMOSTAT, TOO_LONG = "done", "missed", "mute", "thermostat", "too_long"
 NO_SUN, NOT_TAKEN = "no_sun", "not_taken"  # v1.7.0 : soleil couché, surplus que le ballon ne prend plus
-QUIET = (DONE, NO_SUN, NOT_TAKEN)  # fins normales : montrées dans la carte, sans notification
+NO_CHARGE, CUT = "no_charge", "cut"  # v1.8.0 : la voiture ne prend rien ; prise coupée ou charge reprise ailleurs
+QUIET = (DONE, NO_SUN, NOT_TAKEN, CUT)  # fins normales : montrées dans la carte, sans notification
 
 
 @dataclass
@@ -47,7 +50,7 @@ class Force:
     target: float  # % ou °C
     at: datetime
     power_w: float | None = None  # None : pleine puissance
-    device: str | None = None  # routeur, pour l'eau
+    device: str | None = None  # routeur pour l'eau, suivi de charge pour la voiture
     solar: bool = False  # v1.7.0 : avec le surplus solaire seulement
     started: datetime | None = None
     mute_since: datetime | None = None
@@ -99,6 +102,19 @@ class Force:
         """Le ballon laisse le surplus depuis 5 minutes : les batteries peuvent le reprendre."""
         return self.idle_since is not None and now - self.idle_since >= GIVE_BACK
 
+    def begin(self, now: datetime, ready: bool, sun: bool) -> tuple[str, str | None] | None:
+        """Attente du départ ; None : parti."""
+        if self.started is not None:
+            return None
+        if now < self.at:
+            return WAIT, None
+        if now - self.at > (SOLAR_LATE_MAX if self.solar else LATE_MAX):
+            return STOP, MISSED
+        if not ready or (self.solar and not sun):
+            return WAIT, None
+        self.started = now
+        return None
+
     def step(
         self,
         now: datetime,
@@ -115,14 +131,9 @@ class Force:
         value : niveau ou température lus ; ready : l'appareil peut être commandé ;
         draw_w : puissance prise par le ballon ou la batterie ; over_limit : la maison dépasse la limite ;
         sun : le soleil est levé ; refused : le ballon ne prend pas le surplus disponible."""
-        if self.started is None:
-            if now < self.at:
-                return WAIT, None
-            if now - self.at > (SOLAR_LATE_MAX if self.solar else LATE_MAX):
-                return STOP, MISSED
-            if not ready or value is None or (self.solar and not sun):
-                return WAIT, None
-            self.started = now
+        waiting = self.begin(now, ready and value is not None, sun)
+        if waiting is not None:
+            return waiting
         if value is None:
             self.mute_since = self.mute_since or now
             if now - self.mute_since >= MUTE_MAX:
