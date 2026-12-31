@@ -147,7 +147,7 @@ Redesigned in 1.6.0. The former options (`show_tariff`, `gauge_warn`…) are acc
 - **Top**: an alert if there is one, the "Automatic control" switch, the current price and its period. With **Tempo**, today's and tomorrow's colour (confirmed, expected or not known yet).
 - **Controls**: "Plan details", "Advice of the day", "Charge the battery", "Heat the water", and the battery and router switches. Each window closes back to the card.
 - **Power now**: the home in the centre, the sun, the grid, the batteries and up to 4 large consumers. Dots get more numerous and faster as the power rises. The chosen devices are kept by SEE: the same on all your screens.
-- **Energy today**: per half hour, by source. The meters come from Home Assistant's Energy dashboard.
+- **Energy today**: per half hour. Above zero, everything supplied by solar, batteries and grid, including what charges the batteries (1.9.1). Below zero, the energy stored in the batteries and exported to the grid, on the same scale. The white line is what the home used; its total is shown at the top. Tap a bar for the values. The meters come from Home Assistant's Energy dashboard.
 - **Storage**: level, reserve, wanted levels and powers.
 - **Router**: tank temperature, routed power and energy, what SEE does with it and the next expected heating.
 

@@ -1,5 +1,5 @@
 /**
- * SEE – carte « Énergie SEE » (v1.9.0).
+ * SEE – carte « Énergie SEE » (v1.9.1).
  * Vue d'ensemble : prix, commandes, flux, énergie de la journée, stockage et routeur.
  *
  *   type: custom:chef-orchestre-energie-card
@@ -8,7 +8,7 @@
  *
  * Les anciennes options (show_tariff, gauge_warn…) sont acceptées et sans effet.
  */
-const ENERGY_CARD_VERSION = "1.9.0";
+const ENERGY_CARD_VERSION = "1.9.1";
 const SEE = "chef_orchestre_energie";
 const ZEN = "zendure_local";
 const ROU = "f1atb_routeur";
@@ -68,19 +68,23 @@ const ENERGY_I18N = {
     discharging: "en décharge",
     idle: "au repos",
     day: "Énergie de la journée",
-    dayAria: "Énergie utilisée par la maison par demi-heure, selon sa provenance",
-    dayAria2: "Au-dessus de zéro : énergie utilisée par la maison par demi-heure, selon sa provenance. Au-dessous : énergie mise en batterie et injectée au réseau.",
-    legUp: "Maison :",
-    legDown: "Sous zéro :",
+    dayAria: "Énergie reçue par demi-heure : solaire, batterie et réseau",
+    dayAria2: "Par demi-heure. Au-dessus de zéro : tout ce que donnent le solaire, la batterie et le réseau. Au-dessous : énergie mise en batterie et injectée au réseau. Ligne blanche : consommation de la maison.",
+    legUp: "Entrées :",
+    legDown: "Sorties :",
     stored: "mis en batterie",
     injected: "injecté au réseau",
     loading: "Chargement…",
     noEnergy: "Pas de mesure : choisissez les compteurs dans le tableau de bord Énergie de Home Assistant.",
     dayErr: (m) => `Énergie de la journée indisponible. ${m}`,
     dayNone: "Pas encore de mesure aujourd'hui.",
-    daySum: (s, b, g) => `Depuis minuit : solaire ${s}, batterie ${b}, réseau ${g} kWh.`,
+    legHome: "Consommation de la maison",
+    dayHome: (n) => `Maison ${n} kWh`,
+    daySum: (n) => `Depuis minuit : maison ${n} kWh.`,
+    dayIn: (s, b, g) => `Entrées : solaire ${s}, batterie ${b}, réseau ${g} kWh.`,
+    dayOut: (x) => `Sorties : ${x} kWh.`,
     dayTap: "Touchez une barre pour le détail.",
-    slot: (a, b, n, s, x, g) => `${a} à ${b} : ${n} kWh, dont solaire ${s}, batterie ${x}, réseau ${g}`,
+    slot: (a, b, n) => `${a} à ${b} : maison ${n} kWh.`,
     storage: "Stockage",
     reserve: "Réserve",
     yes: "Oui",
@@ -274,19 +278,23 @@ const ENERGY_I18N = {
     discharging: "discharging",
     idle: "idle",
     day: "Energy today",
-    dayAria: "Energy used by the home per half hour, by source",
-    dayAria2: "Above zero: energy used by the home per half hour, by source. Below zero: energy stored in the battery and exported to the grid.",
-    legUp: "Home:",
-    legDown: "Below zero:",
+    dayAria: "Energy received per half hour: solar, battery and grid",
+    dayAria2: "Per half hour. Above zero: everything supplied by solar, battery and grid. Below zero: energy stored in the battery and exported to the grid. White line: home consumption.",
+    legUp: "In:",
+    legDown: "Out:",
     stored: "stored in the battery",
     injected: "exported to the grid",
     loading: "Loading…",
     noEnergy: "No measurement: choose the meters in Home Assistant's Energy dashboard.",
     dayErr: (m) => `Today's energy is unavailable. ${m}`,
     dayNone: "No measurement yet today.",
-    daySum: (s, b, g) => `Since midnight: solar ${s}, battery ${b}, grid ${g} kWh.`,
+    legHome: "Home consumption",
+    dayHome: (n) => `Home ${n} kWh`,
+    daySum: (n) => `Since midnight: home ${n} kWh.`,
+    dayIn: (s, b, g) => `In: solar ${s}, battery ${b}, grid ${g} kWh.`,
+    dayOut: (x) => `Out: ${x} kWh.`,
     dayTap: "Tap a bar for details.",
-    slot: (a, b, n, s, x, g) => `${a} to ${b}: ${n} kWh, of which solar ${s}, battery ${x}, grid ${g}`,
+    slot: (a, b, n) => `${a} to ${b}: home ${n} kWh.`,
     storage: "Storage",
     reserve: "Reserve",
     yes: "Yes",
@@ -446,12 +454,9 @@ const ENERGY_I18N = {
   },
 };
 
-/* Tout passe par la maison : elle prend d'abord le solaire, puis la batterie, puis le réseau */
-function eSplit({ solar = 0, gin = 0, gout = 0, dis = 0, cha = 0 }) {
-  const house = Math.max(0, solar + gin + dis - gout - cha);
-  const s = Math.min(Math.max(0, solar), house);
-  const b = Math.min(Math.max(0, dis), house - s);
-  return { solar: s, battery: b, grid: house - s - b };
+/* Entrées complètes (solaire, batterie, réseau) ; la maison a utilisé ce qui n'est ni mis en batterie ni injecté */
+function eDay({ solar = 0, gin = 0, gout = 0, dis = 0, cha = 0 }) {
+  return { solar, battery: dis, grid: gin, cha, gout, home: Math.max(0, solar + gin + dis - gout - cha) };
 }
 
 /* Graduations communes au-dessus et au-dessous de zéro : un kWh a la même hauteur des deux côtés */
@@ -525,7 +530,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color);
 .err{color:var(--error-color,#d93025)}
 .add{border:1px solid var(--divider-color);border-radius:8px;padding:6px 10px;min-height:40px;font-size:13px}.ck{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--divider-color);padding:4px 0;text-align:left}.ck span{flex:1}.ck:disabled{opacity:.45;cursor:default}.ck[aria-checked=true] ha-icon{color:${COL.battery}}select{font:inherit;font-size:16px;width:100%;min-height:44px;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color);border-radius:8px;padding:6px 8px;margin-top:6px}
 .tpl{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:4px}.tp i{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid var(--secondary-text-color);vertical-align:-1px;margin-right:4px}.tp b{font-weight:500}.nw{white-space:normal;text-align:right}
-.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.sq{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent)}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.sq{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent)}.hl{display:inline-block;width:16px;height:2px;margin-right:5px;vertical-align:middle;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
 svg{display:block}svg text{fill:var(--primary-text-color)}svg .s{fill:var(--secondary-text-color)}
 .fl{stroke-width:1.5;opacity:.6}.fl.off{opacity:.25}.arr{display:none}@media(prefers-reduced-motion:reduce){.arr{display:inline}.sw i{transition:none}}
 .slim .two{grid-template-columns:minmax(0,1fr)}.slim .side{flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center}.slim .side.rt{align-items:center}.slim #flx{max-width:380px;margin:0 auto}.slim .accs .acc{flex:1}
@@ -712,10 +717,8 @@ class ChefOrchestreEnergieCard extends HTMLElement {
       const slots = Array.from({ length: 48 }, () => null);
       for (const [at, v] of Object.entries(five)) {
         const d = new Date(Number(at));
-        const s = eSplit(v);
-        const o = (slots[d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0)] ??= { solar: 0, battery: 0, grid: 0, cha: 0, gout: 0 });
-        for (const k of ["solar", "battery", "grid"]) o[k] += s[k];
-        for (const k of ["cha", "gout"]) o[k] += v[k] || 0;
+        const o = (slots[d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0)] ??= eDay({}));
+        for (const [k, x] of Object.entries(eDay(v))) o[k] += x;
       }
       this._slots = slots;
       this._chart();
@@ -758,7 +761,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
 <g text-anchor="middle" style="font-size:13px;font-weight:500"><text id="w-s" x="150" y="43"></text><text id="w-r" x="38" y="157"></text><text id="w-b" x="150" y="271"></text><text id="w-m" x="150" y="164"></text></g>
 <g style="font-size:12px"><text class="s" x="184" y="34">${t.solar}</text><text class="s" id="l-r" x="38" y="196" text-anchor="middle">${t.grid}</text><text class="s" x="184" y="264">${t.battery}</text><text class="s" id="l-b" x="184" y="279"></text><text class="s" x="150" y="146" text-anchor="middle">${t.house}</text></g><g id="dev"></g><g id="dots"></g></svg></div>
 <div><div class="row" style="min-height:0"><span class="st">${t.day}</span><span class="val" id="tot"></span></div><svg id="ch" viewBox="0 0 320 190" width="100%" role="img" aria-label="${t.dayAria}"></svg>
-<div class="leg mut"><span id="lu" hidden>${t.legUp}</span><span>${dayMark("solar")}${t.solar}</span><span>${dayMark("battery")}${t.battery}</span><span>${dayMark("grid")}${t.grid}</span></div><div class="leg mut" id="ld" hidden></div>
+<div class="leg mut"><span id="lu" hidden>${t.legUp}</span><span>${dayMark("solar")}${t.solar}</span><span>${dayMark("battery")}${t.battery}</span><span>${dayMark("grid")}${t.grid}</span></div><div class="leg mut" id="ld" hidden></div><div class="leg mut" id="lh" hidden><span><i class="hl"></i>${t.legHome}</span></div>
 <div class="ro" id="ro" aria-live="polite">${t.loading}</div></div></div></div>
 <div class="sec"><div class="st" style="margin-bottom:8px">${t.storage}</div><div class="line"><div class="side"><div class="lvl">
 <svg width="74" height="84" viewBox="0 0 74 84" aria-hidden="true"><rect x="15" y="1" width="16" height="7" rx="2" fill="var(--secondary-text-color)"/><rect x="2" y="8" width="42" height="74" rx="6" fill="none" stroke="var(--secondary-text-color)" stroke-width="2"/><rect id="lv" x="6" width="34" rx="3" fill="${COL.battery}"/><g stroke="var(--primary-text-color)" stroke-width="2"><line id="mx" x1="4" x2="48"/><line id="mn" x1="4" x2="48"/></g><g style="font-size:11px"><text class="s" id="tx" x="50">${t.max}</text><text class="s" id="tn" x="50">${t.min}</text></g></svg><span class="big" id="lvt"></span></div>
@@ -1457,27 +1460,35 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
         }
       s += `<rect x="${(34 + i * w).toFixed(2)}" y="16" width="${w.toFixed(2)}" height="${H + 4}" fill="transparent"/></g>`;
     });
-    if (low) s += `<line x1="34" x2="316" y1="${zero}" y2="${zero}" stroke="var(--primary-text-color)" style="pointer-events:none"/>`;
+    if (low) {
+      s += `<line x1="34" x2="316" y1="${zero}" y2="${zero}" stroke="var(--secondary-text-color)" style="pointer-events:none"/>`;
+      /* Consommation de la maison : ligne blanche en paliers, cernée de sombre pour rester lisible sur un thème clair */
+      let p = "";
+      D.forEach((d, i) => {
+        if (d) p += `${p && D[i - 1] ? "L" : "M"}${(34 + i * w).toFixed(2)} ${y(d.home).toFixed(1)}H${(34 + (i + 1) * w).toFixed(2)}`;
+      });
+      for (const [c, o, e] of [["#000", 0.55, 3.4], ["#fff", 1, 1.6]]) s += `<path class="home" d="${p}" fill="none" stroke="${c}" stroke-opacity="${o}" stroke-width="${e}" stroke-linejoin="round" style="pointer-events:none"/>`;
+    }
     const ch = this.$("ch");
     ch.setAttribute("viewBox", `0 0 320 ${H + 50}`);
     ch.setAttribute("aria-label", low ? t.dayAria2 : t.dayAria);
-    this.$("lu").hidden = this.$("ld").hidden = !low;
+    this.$("lu").hidden = this.$("ld").hidden = this.$("lh").hidden = !low;
     this.$("ld").innerHTML = `<span>${t.legDown}</span>${outs.map(([k, name]) => `<span>${dayMark(k)}${t[name]}</span>`).join("")}`;
     this.$("ro").classList.toggle("x", outs.length > 0);
     const line = (read, digits) => {
       const p = outs.map(([k, name]) => `${t[name]} ${nf(read(k), digits)}`).join(", ");
-      return p ? `\n${p[0].toUpperCase()}${p.slice(1)} kWh.` : "";
+      return `\n${t.dayIn(...["solar", "battery", "grid"].map((k) => nf(read(k), digits)))}${p ? `\n${t.dayOut(p)}` : ""}`;
     };
     ch.innerHTML = s;
     const sumK = (k) => D.reduce((x, d) => x + (d ? d[k] : 0), 0);
-    this.$("tot").textContent = `${nf(tot.reduce((x, v) => x + v, 0), 1)} kWh`;
-    this.$("ro").textContent = D.some(Boolean) ? `${t.daySum(...["solar", "battery", "grid"].map((k) => nf(sumK(k), 1)))}${line(sumK, 1)} ${t.dayTap}` : t.dayNone;
+    this.$("tot").textContent = t.dayHome(nf(sumK("home"), 1));
+    this.$("ro").textContent = D.some(Boolean) ? `${t.daySum(nf(sumK("home"), 1))} ${t.dayTap}${line(sumK, 1)}` : t.dayNone;
     const hm = (k) => (this._lang === "fr" ? `${Math.floor(k / 2)} h ${k % 2 ? "30" : "00"}` : `${Math.floor(k / 2)}:${k % 2 ? "30" : "00"}`);
     ch.querySelectorAll("[data-k]").forEach((g) => {
       const read = () => {
         const k = Number(g.dataset.k);
         const d = D[k];
-        this.$("ro").textContent = t.slot(hm(k), hm(k + 1), ...[tot[k], d.solar, d.battery, d.grid].map((v) => nf(v, 2))) + line((o) => d[o], 2);
+        this.$("ro").textContent = t.slot(hm(k), hm(k + 1), nf(d.home, 2)) + line((o) => d[o], 2);
       };
       g.addEventListener("click", read);
       g.addEventListener("pointerenter", read);

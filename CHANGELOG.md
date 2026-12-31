@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1 – 31/12/2026
+
+- **« Énergie de la journée » : les barres du haut montrent tout ce qui arrive.** Le réseau et le solaire y sont comptés en entier, y compris ce qui recharge les batteries ou part au réseau. Avant, seule la part utilisée par la maison était montrée : pendant une recharge, la barre des batteries semblait plus grande que celle du réseau ou du solaire qui les remplissait.
+- **Ligne blanche par-dessus les barres** : la consommation de la maison, par demi-heure. Son total reste écrit en haut du graphique, avec le mot « Maison ».
+- Les totaux depuis minuit et le détail d'une barre donnent la maison, les entrées et les sorties sur trois lignes.
+- Rien à nettoyer : aucune entité ni aucun réglage n'est ajouté ou retiré.
+
 ## 1.9.0 – 31/12/2026
 
 - **« Énergie de la journée » montre aussi ce qui sort de la maison.** Sous la ligne de zéro : l'énergie mise dans les batteries et l'énergie injectée sur le réseau, utile avec un contrat de rachat. L'échelle est la même des deux côtés.
