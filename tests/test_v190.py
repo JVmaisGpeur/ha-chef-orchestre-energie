@@ -55,3 +55,10 @@ def test_textes_dans_les_deux_langues():
 def test_couleurs_du_tableau_energie():
     for nom in ("solar", "battery-out", "battery-in", "grid-consumption", "grid-return"):
         assert CARTE.count(f"var(--energy-{nom}-color,#") == 1, nom
+
+
+def test_touche_retour_bleue_avec_fleche():
+    assert CARTE.count('<button class="bk" data-close>${t.back}</button>') == 2
+    assert not re.search(r"<button data-close", CARTE)
+    assert re.search(r"\.dh \.bk,\.df \.bk\{background:#1a73e8;", CARTE)
+    assert all(texte.startswith("← ") for texte in re.findall(r'^    back: "(.*)"', CARTE, re.M))

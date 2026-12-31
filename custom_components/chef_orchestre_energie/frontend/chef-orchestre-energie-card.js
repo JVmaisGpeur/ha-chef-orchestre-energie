@@ -535,6 +535,8 @@ svg{display:block}svg text{fill:var(--primary-text-color)}svg .s{fill:var(--seco
 .dh{flex:none;display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--card-background-color,#fff);border-bottom:1px solid var(--divider-color);font-size:16px;font-weight:500}
 .dh button{border:1px solid var(--divider-color);border-radius:8px;padding:8px 12px;min-height:40px;font-size:14px;white-space:nowrap}
 .df{display:none;flex:none;padding:8px 12px;border-top:1px solid var(--divider-color)}.df button{width:100%;min-height:48px;border:1px solid var(--divider-color);border-radius:10px;font-size:16px;font-weight:500}
+/* Touche Retour : flèche à gauche et bleu quand elle est utilisable, dans toutes les fenêtres (charte) */
+.dh .bk,.df .bk{background:#1a73e8;border-color:#1a73e8;color:#fff;font-weight:500}.dh .bk:active,.df .bk:active{background:#1257b0;border-color:#1257b0}@media(hover:hover){.dh .bk:hover,.df .bk:hover{background:#1257b0;border-color:#1257b0}}
 @media (max-width:600px){.dh button{display:none}.dh{min-height:48px}.df{display:block}}
 .db{padding:8px;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.txt{padding:8px 10px 14px}.li{padding:8px 0;border-bottom:1px solid var(--divider-color)}.h{font-weight:500;margin-top:14px}
 `;
@@ -1500,7 +1502,7 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
     this._kind = kind;
     const router = this._routers.find((r) => r.id === id);
     const title = { plan: t.plan, conseil: t.advice, batterie: t.battery, routeur: router?.name || t.router, fbat: t.f.bat.title, feau: t.f.eau.title, fvoi: t.f.voi.title, conso: t.dev.title }[kind];
-    this.$("pop").innerHTML = `<div class="ov" data-close></div><div class="dg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dh"><button data-close>${t.back}</button><span>${esc(title)}</span></div><div class="db"></div><div class="df"><button data-close>${t.back}</button></div></div>`;
+    this.$("pop").innerHTML = `<div class="ov" data-close></div><div class="dg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dh"><button class="bk" data-close>${t.back}</button><span>${esc(title)}</span></div><div class="db"></div><div class="df"><button class="bk" data-close>${t.back}</button></div></div>`;
     const body = this.$("pop").querySelector(".db");
     if (kind === "conseil") body.innerHTML = this._advice();
     else if (kind === "conso") body.innerHTML = this._devBody();

@@ -7,6 +7,7 @@
 - Les totaux depuis minuit et le détail d'une barre donnent aussi ces deux valeurs.
 - Rien à régler : les compteurs sont lus dans le tableau Énergie de Home Assistant. Sans compteur de charge ni de retour au réseau, le graphique reste comme avant.
 - Le total affiché en haut du graphique reste celui de la maison seule.
+- **Touche Retour plus visible** : dans toutes les fenêtres de la carte, elle est bleue avec une flèche vers la gauche.
 - Rien à nettoyer : aucune entité ni aucun réglage n'est ajouté ou retiré.
 
 ## 1.8.0 – 29/12/2026
