@@ -62,3 +62,12 @@ def test_touche_retour_bleue_avec_fleche():
     assert not re.search(r"<button data-close", CARTE)
     assert re.search(r"\.dh \.bk,\.df \.bk\{background:#1a73e8;", CARTE)
     assert all(texte.startswith("← ") for texte in re.findall(r'^    back: "(.*)"', CARTE, re.M))
+
+
+def test_pas_de_container_type_dans_les_cartes():
+    """Safari remet le défilement à zéro quand un dessin change dans un tel bloc : la largeur est suivie en JavaScript."""
+    dossier = pathlib.Path(__file__).resolve().parent.parent / "custom_components/chef_orchestre_energie/frontend"
+    for fichier in dossier.glob("*.js"):
+        texte = fichier.read_text(encoding="utf-8")
+        assert not re.search(r"container-type\s*:|@container", texte), fichier.name
+        assert ".slim " in texte and "ResizeObserver" in texte, fichier.name

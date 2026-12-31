@@ -40,3 +40,15 @@ jobs:
       - run: pytest -q -o asyncio_mode=auto -o log_cli=true --log-cli-level=WARNING tests/test_home_assistant.py
         env:
           PYTHONPATH: ${{ github.workspace }}
+  # Moteur de Safari : la page ne doit pas bouger quand une mesure arrive
+  iphone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pytest playwright
+      - run: playwright install --with-deps webkit
+      - run: pytest -q -rA tests/test_iphone.py

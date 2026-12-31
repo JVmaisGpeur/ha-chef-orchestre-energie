@@ -8,6 +8,7 @@
 - Rien à régler : les compteurs sont lus dans le tableau Énergie de Home Assistant. Sans compteur de charge ni de retour au réseau, le graphique reste comme avant.
 - Le total affiché en haut du graphique reste celui de la maison seule.
 - **Touche Retour plus visible** : dans toutes les fenêtres de la carte, elle est bleue avec une flèche vers la gauche.
+- **Lecture sur iPhone** : la fenêtre « Détail du plan » ne remonte plus en haut à chaque nouvelle mesure. Un défaut du moteur de Safari remettait le défilement à zéro ; les deux cartes n'utilisent plus le réglage en cause, et un essai avec ce moteur le vérifie à chaque version.
 - Rien à nettoyer : aucune entité ni aucun réglage n'est ajouté ou retiré.
 
 ## 1.8.0 – 29/12/2026

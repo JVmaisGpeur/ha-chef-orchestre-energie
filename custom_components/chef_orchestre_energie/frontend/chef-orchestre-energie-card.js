@@ -497,7 +497,6 @@ const FIELDS = { ln: "reserve_soc", lx: "level_max", cn: "charge_power_min", cx:
 const CSS = `
 :host{display:block}*{box-sizing:border-box}[hidden]{display:none!important}
 ha-card{overflow:hidden;font-size:14px;line-height:1.5;color:var(--primary-text-color)}
-.box{container-type:inline-size}
 button{font:inherit;color:inherit;background:none;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
 .sec{padding:14px 16px;border-bottom:1px solid var(--divider-color)}.sec:last-child{border-bottom:0}
@@ -529,7 +528,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color);
 .leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.sq{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent)}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
 svg{display:block}svg text{fill:var(--primary-text-color)}svg .s{fill:var(--secondary-text-color)}
 .fl{stroke-width:1.5;opacity:.6}.fl.off{opacity:.25}.arr{display:none}@media(prefers-reduced-motion:reduce){.arr{display:inline}.sw i{transition:none}}
-@container (max-width:539px){.two{grid-template-columns:minmax(0,1fr)}.side{flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center}.side.rt{align-items:center}#flx{max-width:380px;margin:0 auto}.accs .acc{flex:1}}
+.slim .two{grid-template-columns:minmax(0,1fr)}.slim .side{flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center}.slim .side.rt{align-items:center}.slim #flx{max-width:380px;margin:0 auto}.slim .accs .acc{flex:1}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:8}
 .dg{--ht:calc(var(--header-height,56px) + var(--safe-area-inset-top,env(safe-area-inset-top,0px)) + 8px);--hb:calc(var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) + 12px);position:fixed;z-index:9;left:0;right:0;top:var(--ht);bottom:var(--hb);margin:auto;height:fit-content;width:min(600px,calc(100vw - 16px));max-height:calc(100dvh - var(--ht) - var(--hb));display:flex;flex-direction:column;overflow:hidden;border-radius:14px;background:var(--card-background-color,#fff);color:var(--primary-text-color);font-size:14px;line-height:1.5;box-shadow:0 10px 40px rgba(0,0,0,.35)}
 .dh{flex:none;display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--card-background-color,#fff);border-bottom:1px solid var(--divider-color);font-size:16px;font-weight:500}
@@ -562,12 +561,25 @@ class ChefOrchestreEnergieCard extends HTMLElement {
   getGridOptions() {
     return { columns: 12, min_columns: 6, rows: "auto" };
   }
+  /* Largeur suivie ici, pas en CSS (« container-type ») : dans Safari, ce réglage remet le défilement à zéro
+     quand un dessin change (bugs.webkit.org 308027) */
+  _fit() {
+    const box = this.shadowRoot?.querySelector(".box");
+    if (!box) return;
+    const set = (w) => w > 0 && box.classList.toggle("slim", w < 540);
+    set(box.clientWidth);
+    this._ro?.disconnect();
+    this._ro = new ResizeObserver(([x]) => set(x.contentRect.width));
+    this._ro.observe(box);
+  }
   connectedCallback() {
+    this._fit();
     this._timer = setInterval(() => this._loadEnergy(), 300000);
     if (this._hass && this._built) this._loadEnergy();
     this._animate();
   }
   disconnectedCallback() {
+    this._ro?.disconnect();
     clearInterval(this._timer);
     cancelAnimationFrame(this._raf);
     this._close();
@@ -755,6 +767,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
 ${f(t.level, "l", "%", 1)}${f(t.cPower, "c", "W", 50)}${f(t.dPower, "d", "W", 50)}
 <div class="sm err" id="ser" role="alert" style="margin-top:8px"></div><div class="sm" id="rt" style="margin-top:12px"></div><div class="sm mut" id="sum" aria-live="polite" style="margin-top:6px"></div></div></div></div>
 <div id="rou"></div></div></ha-card><div id="pop"></div>`;
+    this._fit();
     this._fl = {};
     this._f ??= { bat: { begin: "now", v: 80, p: null }, eau: { begin: "now", v: 55, p: null }, voi: { begin: "now", v: 80, p: null } };
     this._draft = {};

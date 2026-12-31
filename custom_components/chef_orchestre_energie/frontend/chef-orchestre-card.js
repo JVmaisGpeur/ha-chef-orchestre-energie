@@ -217,9 +217,18 @@ class ChefOrchestreCard extends HTMLElement {
     return 10;
   }
   connectedCallback() {
+    /* Largeur connue dès l'affichage : la carte ne change pas de taille juste après */
+    const now = Math.round(this.clientWidth) - 36;
+    if (now > 0 && now !== this._width) {
+      this._width = now;
+      this._sig = null;
+      this._render();
+    }
     if (!this._ro) {
       this._ro = new ResizeObserver((entries) => {
         const w = Math.round(entries[0].contentRect.width) - 36; // marges de la carte
+        /* Pas de « container-type » : il remet le défilement à zéro dans Safari (bugs.webkit.org 308027) */
+        if (w > 0) this.shadowRoot?.querySelector("ha-card")?.classList.toggle("slim", w <= 460);
         if (w > 0 && Math.abs(w - (this._width || 0)) > 8) {
           this._width = w;
           this._sig = null;
@@ -363,7 +372,7 @@ class ChefOrchestreCard extends HTMLElement {
       </div>${hp("efficiency")}${wear !== null ? hp("wear") : ""}` : "";
     const html = `
       <style>${STYLE}</style>
-      <ha-card style="--plan:${color}">
+      <ha-card class="${this._width <= 460 ? "slim" : ""}" style="--plan:${color}">
         <div class="head">
           <div class="title">${esc(this._config.name || t.title)}</div>
           <button class="auto ${auto ? "on" : ""}" id="auto" title="${esc(t.auto)}">
@@ -946,7 +955,7 @@ class ChefOrchestreCardEditor extends HTMLElement {
 const STYLE = `
   :host { display: block; --c-muted: var(--secondary-text-color); --c-panel: rgba(127,127,127,.12); --c-line: rgba(127,127,127,.22);
           --c-blue: #4a90d9; --c-teal: #26c6a8; --c-amber: #ffb300; --c-red: #ef5350; --c-orange: #ff9800; }
-  ha-card { position: relative; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; container-type: inline-size;
+  ha-card { position: relative; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden;
     background: linear-gradient(160deg,
       color-mix(in srgb, var(--plan) 10%, var(--ha-card-background, var(--card-background-color))) 0%,
       var(--ha-card-background, var(--card-background-color)) 60%); }
@@ -1070,11 +1079,9 @@ const STYLE = `
   #daytime { padding: 3px 6px; border-radius: 8px; border: 1px solid var(--c-line); font: inherit; font-size: .82em;
              background: transparent; color: var(--primary-text-color); }
 
-  @container (max-width: 460px) {
-    .tiles { grid-template-columns: repeat(3, 1fr); }
-    .auto span { display: none; }
-    .days { grid-template-columns: 1fr; }
-  }
+  .slim .tiles { grid-template-columns: repeat(3, 1fr); }
+  .slim .auto span { display: none; }
+  .slim .days { grid-template-columns: 1fr; }
 `;
 
 if (!customElements.get("chef-orchestre-card")) {

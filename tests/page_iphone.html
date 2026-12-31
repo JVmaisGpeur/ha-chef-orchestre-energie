@@ -1,0 +1,87 @@
+<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Faux Home Assistant, valeurs inventées. La page entière défile, comme un tableau de bord. -->
+<style>:root{--divider-color:#ddd;--card-background-color:#fff;--primary-text-color:#222}body{margin:0}
+#cadre{position:absolute;inset:0;overflow:auto}</style>
+<div id="page"></div>
+<script>
+const errs = [], S = {}, ents = {};
+addEventListener("error", (e) => errs.push(e.message));
+const iso = (h) => new Date(Date.now() + h * 36e5).toISOString();
+const add = (platform, translation_key, device_id, entity_id, state, attributes = {}) => {
+  ents[entity_id] = { platform, translation_key, device_id, entity_id };
+  S[entity_id] = { entity_id, state: String(state), attributes, last_updated: "1" };
+};
+const C = "chef_orchestre_energie", Z = "zendure_local", R = "f1atb_routeur";
+add(C, "auto_control", "see", "switch.auto", "on", { controlled_device_id: "b1", battery_device_ids: ["b1"] });
+add(C, "battery_control", "see", "switch.bat", "on");
+add(C, "router_control", "see", "switch.rou", "on", { device_id: "r1" });
+add(C, "reserve", "see", "switch.reserve", "off");
+for (const k of ["charge_power", "discharge_power"]) for (const m of ["min", "max"]) add(C, `${k}_${m}`, "see", `number.${k}_${m}`, m === "min" ? 0 : 2000, { min: 0, max: 2000 });
+add(C, "full_charge", "see", "select.fc", "auto", { options: ["auto", "tonight", "skip"] });
+add(C, "night_plan", "see", "sensor.plan", "idle", {
+  battery_ok: true, tariff_ok: true, battery_control: true, ceilings_available: true, user_min_soc: 5, storage: {}, forcing: {}, card_devices: [],
+  heaters: [{ device_id: "r1", name: "Ballon", power_w: 2000, power_adjustable: true, temperature: 42, controlled: true }],
+  routers: [{ device_id: "r1", name: "Ballon", online: true, temperature: 42, usage: "water_heater", piloted: true, switch_on: true, state: "locked" }],
+  steps: Array.from({ length: 48 }, (_, i) => ({ start: iso(i / 2), end: iso((i + 1) / 2), soc: 40 + (i % 30), action: i % 3 ? "idle" : "charge", price: 0.2, solar: 0.1, load: 0.2, cheap: i < 8 })),
+});
+add(Z, "electric_level", "b1", "sensor.soc", 64);
+add(Z, "battery_power", "b1", "sensor.bp", -350);
+add(Z, "min_soc", "b1", "number.min", 5);
+add(Z, "charge_power_limit", "b1", "number.cpl", 2000, { max: 2000 });
+add(R, "routed_power", "r1", "sensor.rp", 240);
+add(R, "routed_energy_today", "r1", "sensor.re", 0.85);
+for (const k of ["g", "s", "d1", "d2"]) S[`sensor.${k}`] = { entity_id: `sensor.${k}`, state: "200", attributes: { unit_of_measurement: "W", device_class: "power" }, last_updated: "1" };
+const minuit = new Date().setHours(0, 0, 0, 0);
+const serie = (f) => Array.from({ length: 252 }, (_, i) => ({ start: minuit + i * 3e5, change: f(i / 12) }));
+const hass = () => ({
+  states: { ...S }, entities: ents, language: "fr", locale: { language: "fr" }, devices: { b1: { name: "Batterie" } },
+  formatEntityState: (s, o) => o || s.state, callService: async () => {},
+  callWS: async (m) => m.type === "energy/get_prefs"
+    ? { energy_sources: [{ type: "solar", stat_energy_from: "e.s", stat_rate: "sensor.s" }, { type: "grid", stat_energy_from: "e.g", stat_rate: "sensor.g" }], device_consumption: [{ name: "Un", stat_rate: "sensor.d1" }, { name: "Deux", stat_rate: "sensor.d2" }] }
+    : { "e.s": serie((h) => (h > 9 && h < 17 ? 0.1 : 0)), "e.g": serie(() => 0.03) },
+});
+/* Imités de Home Assistant : ha-card a un <slot>, ha-icon reçoit son dessin <svg> après coup */
+const ombre = (nom, html) => customElements.define(nom, class extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = html; }
+});
+ombre("ha-card", "<style>:host{display:block;position:relative;box-sizing:border-box}</style><slot></slot>");
+ombre("faux-carte", "<style>:host{display:block}</style><slot></slot>");
+ombre("faux-barre", '<style>:host{display:block}.tete{position:fixed;top:0;left:0;right:0;height:56px;z-index:4;background:#fff}#vue{position:relative;display:flex;min-height:100vh;box-sizing:border-box;padding-top:56px}::slotted(*){flex:1 1 100%;max-width:100%}</style><div class="tete"></div><div id="vue"><slot></slot></div>');
+customElements.define("ha-svg-icon", class extends HTMLElement {
+  connectedCallback() { if (!this.shadowRoot) this.attachShadow({ mode: "open" }).innerHTML = '<style>:host{display:inline-flex;width:24px;height:24px}svg{width:100%;height:100%}</style><svg viewBox="0 0 24 24"><g><path d="M2 2H22V22Z"/></g></svg>'; }
+});
+customElements.define("ha-icon", class extends HTMLElement {
+  connectedCallback() { if (!this.shadowRoot) { this.attachShadow({ mode: "open" }); Promise.resolve().then(() => { this.shadowRoot.innerHTML = "<ha-svg-icon></ha-svg-icon>"; }); } }
+});
+const image = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+let carte;
+async function pose() {
+  await customElements.whenDefined("chef-orchestre-energie-card");
+  await customElements.whenDefined("chef-orchestre-card");
+  carte = document.createElement("chef-orchestre-energie-card");
+  carte.setConfig({ type: "x", devices: ["sensor.d1", "sensor.d2"] });
+  carte.hass = hass();
+  const barre = document.createElement("faux-barre"), boite = document.createElement("faux-carte");
+  boite.append(carte);
+  barre.append(boite);
+  document.getElementById("page").append(barre);
+  window.cadre = document.scrollingElement;
+  await new Promise((r) => setTimeout(r, 400));
+}
+/* Descend dans la page, fait arriver des mesures comme en vrai et relève la position après chacune */
+async function lecture(zone, depart, fois = 40) {
+  zone.scrollTop = depart;
+  await image();
+  const debut = zone.scrollTop, positions = [];
+  for (let i = 0; i < fois; i++) {
+    for (const [id, v] of [["sensor.g", 1500 - i * 80], ["sensor.s", i % 5 ? i * 60 : 0], ["sensor.bp", 900 - i * 50], ["sensor.d1", i % 3 ? 300 + i : 0], ["sensor.rp", i * 20]])
+      S[id] = { ...S[id], state: String(v), last_updated: `${i}` };
+    if (window.fort) { S["switch.reserve"] = { ...S["switch.reserve"], state: i % 4 ? "off" : "on" }; S["switch.bat"] = { ...S["switch.bat"], state: i % 6 ? "on" : "off" }; await carte._loadEnergy(); }
+    S["sensor.plan"] = { ...S["sensor.plan"], last_updated: `${i}`, attributes: { ...S["sensor.plan"].attributes, tour: i } };
+    carte.hass = hass();
+    await image();
+    positions.push(Math.round(zone.scrollTop));
+  }
+  return { debut: Math.round(debut), mini: Math.min(...positions), maxi: Math.max(...positions), sauts: positions.filter((p) => Math.abs(p - debut) > 1).length, hauteur: zone.scrollHeight, visible: zone.clientHeight, errs };
+}
+</script></html>
