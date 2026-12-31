@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0 – 31/12/2026
+
+- **« Énergie de la journée » montre aussi ce qui sort de la maison.** Sous la ligne de zéro : l'énergie mise dans les batteries (vert) et l'énergie injectée sur le réseau (bleu), utile avec un contrat de rachat. L'échelle est la même des deux côtés.
+- Les totaux depuis minuit et le détail d'une barre donnent aussi ces deux valeurs.
+- Rien à régler : les compteurs sont lus dans le tableau Énergie de Home Assistant. Sans compteur de charge ni de retour au réseau, le graphique reste comme avant.
+- Le total affiché en haut du graphique reste celui de la maison seule.
+- Rien à nettoyer : aucune entité ni aucun réglage n'est ajouté ou retiré.
+
 ## 1.8.0 – 29/12/2026
 
 - **Nouveau bouton « Charger la voiture »** dans la carte Énergie, sur le modèle de « Chauffer l'eau » : heure de départ, niveau voulu, puissance à la prise. Il apparaît avec le suivi de recharge VE 1.7.0 ou plus récent, quand celui-ci commande une prise. SEE ne lance jamais une charge de lui-même.

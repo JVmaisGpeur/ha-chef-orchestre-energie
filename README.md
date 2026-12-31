@@ -181,7 +181,7 @@ Refaite en 1.6.0. Les anciennes options (`show_tariff`, `gauge_warn`…) sont ac
 - **En haut** : une alerte s'il y en a une, l'interrupteur « Gestion automatique », le prix du moment avec sa période. Avec **Tempo**, la couleur d'aujourd'hui et celle de demain (confirmée, prévue ou pas encore connue).
 - **Commandes** : « Détail du plan », « Conseil du jour », « Charger la batterie », « Chauffer l'eau », « Charger la voiture », et les interrupteurs des batteries et du routeur. Chaque fenêtre se referme sur la carte.
 - **Puissance instantanée** : la maison au centre, le soleil, le réseau, les batteries et jusqu'à 4 gros consommateurs. Les points sont plus nombreux et plus rapides quand la puissance monte. Les appareils choisis sont gardés par SEE : les mêmes sur tous vos écrans.
-- **Énergie de la journée** : par demi-heure, selon la provenance. Les compteurs viennent du tableau Énergie de Home Assistant.
+- **Énergie de la journée** : par demi-heure. Au-dessus de zéro, l'énergie utilisée par la maison, selon sa provenance. Au-dessous (1.9.0), l'énergie mise dans les batteries et celle injectée sur le réseau, à la même échelle. Touchez une barre pour les valeurs. Les compteurs viennent du tableau Énergie de Home Assistant : la partie basse demande un compteur de charge des batteries ou de retour au réseau.
 - **Stockage** : niveau, réserve, niveaux et puissances voulus.
 - **Routeur** : température du ballon, puissance et énergie routées, ce que SEE en fait et la prochaine chauffe prévue.
 
