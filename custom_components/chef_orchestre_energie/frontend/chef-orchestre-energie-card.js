@@ -69,7 +69,7 @@ const ENERGY_I18N = {
     idle: "au repos",
     day: "Énergie de la journée",
     dayAria: "Énergie reçue par demi-heure : solaire, batterie et réseau",
-    dayAria2: "Par demi-heure. Au-dessus de zéro : tout ce que donnent le solaire, la batterie et le réseau. Au-dessous : énergie mise en batterie et injectée au réseau. Ligne blanche : consommation de la maison.",
+    dayAria2: "Par demi-heure. Au-dessus de zéro : tout ce que donnent le solaire, la batterie et le réseau. Au-dessous : énergie mise en batterie et injectée au réseau. Ligne : consommation de la maison.",
     legUp: "Entrées :",
     legDown: "Sorties :",
     stored: "mis en batterie",
@@ -83,7 +83,7 @@ const ENERGY_I18N = {
     daySum: (n) => `Depuis minuit : maison ${n} kWh.`,
     dayIn: (s, b, g) => `Entrées : solaire ${s}, batterie ${b}, réseau ${g} kWh.`,
     dayOut: (x) => `Sorties : ${x} kWh.`,
-    dayTap: "Touchez une barre pour le détail.",
+    dayTap: "Touchez une barre.",
     slot: (a, b, n) => `${a} à ${b} : maison ${n} kWh.`,
     storage: "Stockage",
     reserve: "Réserve",
@@ -279,7 +279,7 @@ const ENERGY_I18N = {
     idle: "idle",
     day: "Energy today",
     dayAria: "Energy received per half hour: solar, battery and grid",
-    dayAria2: "Per half hour. Above zero: everything supplied by solar, battery and grid. Below zero: energy stored in the battery and exported to the grid. White line: home consumption.",
+    dayAria2: "Per half hour. Above zero: everything supplied by solar, battery and grid. Below zero: energy stored in the battery and exported to the grid. Line: home consumption.",
     legUp: "In:",
     legDown: "Out:",
     stored: "stored in the battery",
@@ -530,7 +530,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color);
 .err{color:var(--error-color,#d93025)}
 .add{border:1px solid var(--divider-color);border-radius:8px;padding:6px 10px;min-height:40px;font-size:13px}.ck{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--divider-color);padding:4px 0;text-align:left}.ck span{flex:1}.ck:disabled{opacity:.45;cursor:default}.ck[aria-checked=true] ha-icon{color:${COL.battery}}select{font:inherit;font-size:16px;width:100%;min-height:44px;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color);border-radius:8px;padding:6px 8px;margin-top:6px}
 .tpl{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:4px}.tp i{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid var(--secondary-text-color);vertical-align:-1px;margin-right:4px}.tp b{font-weight:500}.nw{white-space:normal;text-align:right}
-.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.sq{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent)}.hl{display:inline-block;width:16px;height:2px;margin-right:5px;vertical-align:middle;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.sq{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent)}.hl{display:inline-block;width:16px;height:2px;margin-right:5px;vertical-align:middle;background:var(--primary-text-color)}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
 svg{display:block}svg text{fill:var(--primary-text-color)}svg .s{fill:var(--secondary-text-color)}
 .fl{stroke-width:1.5;opacity:.6}.fl.off{opacity:.25}.arr{display:none}@media(prefers-reduced-motion:reduce){.arr{display:inline}.sw i{transition:none}}
 .slim .two{grid-template-columns:minmax(0,1fr)}.slim .side{flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center}.slim .side.rt{align-items:center}.slim #flx{max-width:380px;margin:0 auto}.slim .accs .acc{flex:1}
@@ -1462,12 +1462,12 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
     });
     if (low) {
       s += `<line x1="34" x2="316" y1="${zero}" y2="${zero}" stroke="var(--secondary-text-color)" style="pointer-events:none"/>`;
-      /* Consommation de la maison : ligne blanche en paliers, cernée de sombre pour rester lisible sur un thème clair */
+      /* Consommation de la maison : ligne en paliers, de la couleur du texte du thème (claire sur fond sombre, foncée sur fond clair), détachée des barres par un filet de la couleur du fond */
       let p = "";
       D.forEach((d, i) => {
         if (d) p += `${p && D[i - 1] ? "L" : "M"}${(34 + i * w).toFixed(2)} ${y(d.home).toFixed(1)}H${(34 + (i + 1) * w).toFixed(2)}`;
       });
-      for (const [c, o, e] of [["#000", 0.55, 3.4], ["#fff", 1, 1.6]]) s += `<path class="home" d="${p}" fill="none" stroke="${c}" stroke-opacity="${o}" stroke-width="${e}" stroke-linejoin="round" style="pointer-events:none"/>`;
+      for (const [c, o, e] of [["var(--card-background-color,transparent)", 0.7, 4], ["var(--primary-text-color)", 1, 1.8]]) s += `<path class="home" d="${p}" fill="none" stroke="${c}" stroke-opacity="${o}" stroke-width="${e}" stroke-linejoin="round" style="pointer-events:none"/>`;
     }
     const ch = this.$("ch");
     ch.setAttribute("viewBox", `0 0 320 ${H + 50}`);
