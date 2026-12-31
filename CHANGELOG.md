@@ -2,7 +2,8 @@
 
 ## 1.9.0 – 31/12/2026
 
-- **« Énergie de la journée » montre aussi ce qui sort de la maison.** Sous la ligne de zéro : l'énergie mise dans les batteries (vert) et l'énergie injectée sur le réseau (bleu), utile avec un contrat de rachat. L'échelle est la même des deux côtés.
+- **« Énergie de la journée » montre aussi ce qui sort de la maison.** Sous la ligne de zéro : l'énergie mise dans les batteries et l'énergie injectée sur le réseau, utile avec un contrat de rachat. L'échelle est la même des deux côtés.
+- **Mêmes couleurs que le tableau Énergie de Home Assistant** : solaire orange, batterie turquoise, réseau bleu, mise en batterie rose, injection violette. Si votre thème change ces couleurs, le graphique les suit. Les batteries restent regroupées.
 - Les totaux depuis minuit et le détail d'une barre donnent aussi ces deux valeurs.
 - Rien à régler : les compteurs sont lus dans le tableau Énergie de Home Assistant. Sans compteur de charge ni de retour au réseau, le graphique reste comme avant.
 - Le total affiché en haut du graphique reste celui de la maison seule.

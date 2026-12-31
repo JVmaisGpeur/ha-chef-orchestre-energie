@@ -50,3 +50,8 @@ def test_la_maison_ne_compte_pas_ce_qui_sort():
 def test_textes_dans_les_deux_langues():
     for cle in ("dayAria2", "legUp", "legDown", "stored", "injected", "dayTap"):
         assert len(re.findall(rf"^    {cle}: ", CARTE, re.M)) == 2, cle
+
+
+def test_couleurs_du_tableau_energie():
+    for nom in ("solar", "battery-out", "battery-in", "grid-consumption", "grid-return"):
+        assert CARTE.count(f"var(--energy-{nom}-color,#") == 1, nom

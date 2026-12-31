@@ -14,6 +14,15 @@ const ZEN = "zendure_local";
 const ROU = "f1atb_routeur";
 const BAD = new Set(["unavailable", "unknown", "", "null", "undefined", "None"]);
 const COL = { solar: "#EF9F27", battery: "#1D9E75", grid: "#378ADD" };
+/* Graphique de la journée : couleurs du tableau Énergie de Home Assistant, celles du thème s'il les change */
+const DAY = {
+  solar: "var(--energy-solar-color,#ff9800)",
+  battery: "var(--energy-battery-out-color,#4db6ac)",
+  grid: "var(--energy-grid-consumption-color,#488fc2)",
+  cha: "var(--energy-battery-in-color,#f06292)",
+  gout: "var(--energy-grid-return-color,#8353d1)",
+};
+const dayMark = (c) => `<span class="sq" style="--c:${DAY[c]}"></span>`;
 const TEMPO = { bleu: "#378ADD", blanc: "#ffffff", rouge: "#d42024" };
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const num = (v) => (v === null || v === undefined || BAD.has(String(v)) || isNaN(Number(v)) ? null : Number(v));
@@ -517,7 +526,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--primary-color);
 .err{color:var(--error-color,#d93025)}
 .add{border:1px solid var(--divider-color);border-radius:8px;padding:6px 10px;min-height:40px;font-size:13px}.ck{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;border-bottom:1px solid var(--divider-color);padding:4px 0;text-align:left}.ck span{flex:1}.ck:disabled{opacity:.45;cursor:default}.ck[aria-checked=true] ha-icon{color:${COL.battery}}select{font:inherit;font-size:16px;width:100%;min-height:44px;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color);border-radius:8px;padding:6px 8px;margin-top:6px}
 .tpl{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:4px}.tp i{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid var(--secondary-text-color);vertical-align:-1px;margin-right:4px}.tp b{font-weight:500}.nw{white-space:normal;text-align:right}
-.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.sq{display:inline-block;width:9px;height:9px;margin-right:5px;border:1px solid var(--c);border-radius:2px;background:color-mix(in srgb,var(--c) 55%,transparent)}.ro{font-size:12px;min-height:36px;margin-top:4px;white-space:pre-line}.ro.x{min-height:54px}
 svg{display:block}svg text{fill:var(--primary-text-color)}svg .s{fill:var(--secondary-text-color)}
 .fl{stroke-width:1.5;opacity:.6}.fl.off{opacity:.25}.arr{display:none}@media(prefers-reduced-motion:reduce){.arr{display:inline}.sw i{transition:none}}
 @container (max-width:539px){.two{grid-template-columns:minmax(0,1fr)}.side{flex:1 1 100%;flex-direction:row;justify-content:space-between;align-items:center}.side.rt{align-items:center}#flx{max-width:380px;margin:0 auto}.accs .acc{flex:1}}
@@ -735,7 +744,7 @@ class ChefOrchestreEnergieCard extends HTMLElement {
 <g text-anchor="middle" style="font-size:13px;font-weight:500"><text id="w-s" x="150" y="43"></text><text id="w-r" x="38" y="157"></text><text id="w-b" x="150" y="271"></text><text id="w-m" x="150" y="164"></text></g>
 <g style="font-size:12px"><text class="s" x="184" y="34">${t.solar}</text><text class="s" id="l-r" x="38" y="196" text-anchor="middle">${t.grid}</text><text class="s" x="184" y="264">${t.battery}</text><text class="s" id="l-b" x="184" y="279"></text><text class="s" x="150" y="146" text-anchor="middle">${t.house}</text></g><g id="dev"></g><g id="dots"></g></svg></div>
 <div><div class="row" style="min-height:0"><span class="st">${t.day}</span><span class="val" id="tot"></span></div><svg id="ch" viewBox="0 0 320 190" width="100%" role="img" aria-label="${t.dayAria}"></svg>
-<div class="leg mut"><span id="lu" hidden>${t.legUp}</span><span><span style="color:${COL.solar}">■</span> ${t.solar}</span><span><span style="color:${COL.battery}">■</span> ${t.battery}</span><span><span style="color:${COL.grid}">■</span> ${t.grid}</span></div><div class="leg mut" id="ld" hidden></div>
+<div class="leg mut"><span id="lu" hidden>${t.legUp}</span><span>${dayMark("solar")}${t.solar}</span><span>${dayMark("battery")}${t.battery}</span><span>${dayMark("grid")}${t.grid}</span></div><div class="leg mut" id="ld" hidden></div>
 <div class="ro" id="ro" aria-live="polite">${t.loading}</div></div></div></div>
 <div class="sec"><div class="st" style="margin-bottom:8px">${t.storage}</div><div class="line"><div class="side"><div class="lvl">
 <svg width="74" height="84" viewBox="0 0 74 84" aria-hidden="true"><rect x="15" y="1" width="16" height="7" rx="2" fill="var(--secondary-text-color)"/><rect x="2" y="8" width="42" height="74" rx="6" fill="none" stroke="var(--secondary-text-color)" stroke-width="2"/><rect id="lv" x="6" width="34" rx="3" fill="${COL.battery}"/><g stroke="var(--primary-text-color)" stroke-width="2"><line id="mx" x1="4" x2="48"/><line id="mn" x1="4" x2="48"/></g><g style="font-size:11px"><text class="s" id="tx" x="50">${t.max}</text><text class="s" id="tn" x="50">${t.min}</text></g></svg><span class="big" id="lvt"></span></div>
@@ -1401,7 +1410,7 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
     const D = this._slots;
     const tot = D.map((d) => (d ? d.solar + d.battery + d.grid : 0));
     /* Sous zéro : ce qui part en batterie et au réseau, si ces compteurs existent dans le tableau Énergie */
-    const outs = [["cha", "stored", "battery"], ["gout", "injected", "grid"]].filter(([k]) => this._src?.[k]?.length);
+    const outs = [["cha", "stored"], ["gout", "injected"]].filter(([k]) => this._src?.[k]?.length);
     const down = Math.max(0, ...D.map((d) => (d ? outs.reduce((x, [k]) => x + d[k], 0) : 0)));
     const low = down >= 0.01;
     const { step, up: nu, down: nd } = dayScale(Math.max(...tot), low ? down : 0);
@@ -1410,6 +1419,7 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
     const zero = 20 + nu * px;
     const end = 20 + H;
     const w = 282 / 48;
+    const ink = (k) => `fill="${DAY[k]}" fill-opacity=".55" stroke="${DAY[k]}" stroke-width=".6"`;
     const y = (v) => zero - (v / step) * px;
     let s = '<text class="s" x="4" y="12" style="font-size:11px">kWh</text>';
     for (let n = -nd; n <= nu; n++) s += `<line x1="34" x2="316" y1="${y(n * step)}" y2="${y(n * step)}" stroke="var(--divider-color)"/><text class="s" x="30" y="${y(n * step) + 4}" text-anchor="end" style="font-size:11px">${nf(Math.abs(n) * step, step < 0.1 || step === 0.25 ? 2 : step < 1 ? 1 : 0)}</text>`;
@@ -1420,14 +1430,14 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
       s += `<g data-k="${i}" style="cursor:pointer">`;
       for (const k of ["grid", "battery", "solar"]) {
         const h = y(v0) - y(v0 + d[k]);
-        if (h > 0.2) s += `<rect x="${(34 + i * w + 0.6).toFixed(2)}" y="${y(v0 + d[k]).toFixed(1)}" width="${(w - 1.2).toFixed(2)}" height="${h.toFixed(1)}" fill="${COL[k]}"/>`;
+        if (h > 0.2) s += `<rect x="${(34 + i * w + 0.6).toFixed(2)}" y="${y(v0 + d[k]).toFixed(1)}" width="${(w - 1.2).toFixed(2)}" height="${h.toFixed(1)}" ${ink(k)}/>`;
         v0 += d[k];
       }
       let v1 = 0;
       if (low)
-        for (const [k, , c] of outs) {
+        for (const [k] of outs) {
           const h = y(-v1 - d[k]) - y(-v1);
-          if (h > 0.2) s += `<rect x="${(34 + i * w + 0.6).toFixed(2)}" y="${y(-v1).toFixed(1)}" width="${(w - 1.2).toFixed(2)}" height="${h.toFixed(1)}" fill="${COL[c]}"/>`;
+          if (h > 0.2) s += `<rect x="${(34 + i * w + 0.6).toFixed(2)}" y="${y(-v1).toFixed(1)}" width="${(w - 1.2).toFixed(2)}" height="${h.toFixed(1)}" ${ink(k)}/>`;
           v1 += d[k];
         }
       s += `<rect x="${(34 + i * w).toFixed(2)}" y="16" width="${w.toFixed(2)}" height="${H + 4}" fill="transparent"/></g>`;
@@ -1437,7 +1447,7 @@ ${k === "voi" ? steps : k === "eau" && f.sol ? `<div class="sm" style="margin-to
     ch.setAttribute("viewBox", `0 0 320 ${H + 50}`);
     ch.setAttribute("aria-label", low ? t.dayAria2 : t.dayAria);
     this.$("lu").hidden = this.$("ld").hidden = !low;
-    this.$("ld").innerHTML = `<span>${t.legDown}</span>${outs.map(([, name, c]) => `<span><span style="color:${COL[c]}">■</span> ${t[name]}</span>`).join("")}`;
+    this.$("ld").innerHTML = `<span>${t.legDown}</span>${outs.map(([k, name]) => `<span>${dayMark(k)}${t[name]}</span>`).join("")}`;
     this.$("ro").classList.toggle("x", outs.length > 0);
     const line = (read, digits) => {
       const p = outs.map(([k, name]) => `${t[name]} ${nf(read(k), digits)}`).join(", ");
