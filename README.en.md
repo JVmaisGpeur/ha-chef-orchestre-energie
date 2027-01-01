@@ -16,7 +16,7 @@ Every evening it answers three questions:
 
 ## The ecosystem
 
-![Energy ecosystem: meters, Tarifs, Zendure and the router supply their data; SEE and Solar payback read it](images/ecosystem.svg)
+![Energy ecosystem: meters, Tarifs, Zendure and the router supply their data to SEE and Solar payback; the EV charge tracker supplies its data to SEE](images/ecosystem.svg)
 
 SEE leads a small ecosystem of integrations that each work on their own:
 
@@ -134,6 +134,8 @@ Services: `chef_orchestre_energie.recalculate` and `chef_orchestre_energie.force
 
 ## Energy card
 
+<p align="center"><img src="images/apercu-carte-energie-en.png" alt="SEE Energy card, light and dark themes. Preview with sample values" width="760"></p>
+
 Overview card shipped with the integration and loaded by itself. One line is enough:
 
 ```yaml
@@ -172,6 +174,8 @@ data:
 ```
 
 ## Detailed plan card
+
+<p align="center"><img src="images/apercu-carte-plan-en.png" alt="Detailed plan card. Preview with sample values" width="600"></p>
 
 The card ships with the integration and loads by itself: Edit dashboard → Add card → "SEE".
 

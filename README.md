@@ -16,7 +16,7 @@ Chaque soir, elle répond à trois questions :
 
 ## L'écosystème
 
-![Écosystème énergie : les compteurs, Tarifs, Zendure et le routeur fournissent leurs données ; SEE et la Rentabilité solaire les lisent](images/ecosysteme.svg)
+![Écosystème énergie : les compteurs, Tarifs, Zendure et le routeur fournissent leurs données à SEE et à la Rentabilité solaire ; le Suivi de recharge VE fournit les siennes à SEE](images/ecosysteme.svg)
 
 SEE mène un petit écosystème d'intégrations qui fonctionnent chacune seule :
 
@@ -168,6 +168,8 @@ Services : `chef_orchestre_energie.recalculate` et `chef_orchestre_energie.force
 
 ## Carte Énergie
 
+<p align="center"><img src="images/apercu-carte-energie.png" alt="Carte Énergie SEE, thèmes clair et sombre. Aperçu avec des valeurs d'exemple" width="760"></p>
+
 Vue d'ensemble livrée avec l'intégration et chargée toute seule. Une ligne suffit :
 
 ```yaml
@@ -220,6 +222,8 @@ action: chef_orchestre_energie.cancel_forcing   # what: battery, water, car ; sa
 ```
 
 ## Carte détaillée du plan
+
+<p align="center"><img src="images/apercu-carte-plan.png" alt="Carte détaillée du plan. Aperçu avec des valeurs d'exemple" width="600"></p>
 
 La carte est livrée avec l'intégration et se charge toute seule : Modifier le tableau de bord → Ajouter une carte → « SEE ».
 
